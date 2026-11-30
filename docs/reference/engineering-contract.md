@@ -81,9 +81,12 @@ operations page, and the executable acceptance contract in the same review.
 - `/livez` reports process liveness; `/readyz` reports persistence readiness.
 - Long-running Compose services are restartable with readiness-aware ordering
   and graceful termination.
-- Cloud deployments contain no VM: Cloud Run hosts stateless processes,
-  Cloud SQL MySQL 8.4 stores application and Triplet Presentation state, GCS
-  stores uploads, and Secret Manager owns cloud secrets through keyless ADC.
+- The on-prem Compose runtime hosts frontend, API, polling workers, SQL-backed
+  application and Triplet state, uploads, and PDF conversion. Cloud Run retains
+  OCR/GPU inference; Secret Manager retains deployment-scoped credentials.
+  The dedicated VM identity uses an explicitly provisioned ADC key mounted as
+  a read-only secret. Cloud-only runtimes use keyless ADC. Cutover preserves
+  cloud data/backups until an isolated restore and retention are accepted.
 - Cloud workers scale to zero using authenticated Pub/Sub pushes and scheduled,
   bounded maintenance requests. Work completes within the request lifetime;
   local workers poll. Both use bounded shutdown and revision-fenced work.

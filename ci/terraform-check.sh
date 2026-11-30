@@ -14,6 +14,7 @@ run_checks() {
   terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly
   terraform -chdir=terraform/foundation init -backend=false -input=false -lockfile=readonly
   terraform -chdir=terraform validate
+  TF_WORKSPACE=prod terraform -chdir=terraform test
   terraform -chdir=terraform/foundation validate
 }
 
@@ -31,7 +32,7 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 127
 fi
 
-check_command='terraform fmt -check -recursive terraform && terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly && terraform -chdir=terraform/foundation init -backend=false -input=false -lockfile=readonly && terraform -chdir=terraform validate && terraform -chdir=terraform/foundation validate'
+check_command='terraform fmt -check -recursive terraform && terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly && terraform -chdir=terraform/foundation init -backend=false -input=false -lockfile=readonly && terraform -chdir=terraform validate && TF_WORKSPACE=prod terraform -chdir=terraform test && terraform -chdir=terraform/foundation validate'
 container_id="$(
   docker create \
     --workdir /repo \

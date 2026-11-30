@@ -2,9 +2,21 @@
 
 Non-secret defaults live in `config.yaml` and the embedded copy under
 `internal/config/defaults`. Environment interpolation supplies deployment
-values. Cloud secrets come from Secret Manager; local secrets come from Vault or Compose secret files and must not be
-placed in committed `.env` files, YAML, checked-in Terraform values, build
+values. OAuth and provider credentials come from Secret Manager in every
+environment; local tokens and database passwords are Compose secret files.
+Neither may be placed in committed `.env` files, YAML, checked-in Terraform values, build
 arguments, or image layers.
+
+The base `docker-compose.yaml` is the production runtime; development adds
+only the ignored `docker-compose.override.yaml`, copied from
+`docker-compose.override-example.yaml`. `make up` is the same in both, and
+environments differ only by `.env` values. API and worker read
+deployment-scoped Secret Manager secrets with a Terraform-managed key mounted
+through `GOOGLE_APPLICATION_CREDENTIALS`, while the MySQL 8.4 database, uploads,
+and job polling stay local. The database password is a generated Compose secret
+read through `DATABASE_PASSWORD_FILE`; Triplet builds its DSN from the same file.
+See
+[deployment](deployment.md) for export, HTTPS edge, rotation, and cutover steps.
 
 ## PDF exports
 
@@ -82,37 +94,15 @@ in `secrets/page_token_signing_key`. Compose mounts each file only into the
 services that consume it; none of these values is passed through Terraform,
 GitHub Actions, image layers, or `.env`.
 
-The local-to-dev-Cloud-Run OCR workflow uses keyless service-account
-impersonation, not a downloadable service-account key. A reviewed dev Terraform
-apply creates `scribe-dev-external`, grants explicit `user:` or `group:`
-principals `roles/iam.serviceAccountTokenCreator` on only that account, and
-grants the account `roles/run.invoker` on dev Kraken/segmentor services. The
-configuration is inert outside the `dev` workspace. Terraform source changes
-must be reviewed separately from an apply; this repository task does not grant
-live IAM by itself.
-
-After the IAM apply, contributors run:
-
-```bash
-GCLOUD_PROJECT=your-dev-project \
-  scripts/configure-dev-cloud-ocr.sh configure
-```
-
-The helper follows [Google's supported local ADC impersonation
-flow](https://cloud.google.com/docs/authentication/use-service-account-impersonation#auth-devel)
-and writes
-only the ignored `secrets/GOOGLE_APPLICATION_CREDENTIALS` file. Use `rotate` to
-replace and revoke an old ADC, and `revoke` when access is no longer needed. The
-file has no service-account private key, but its user refresh token remains
-secret: never commit it, print it, attach it to a ticket, or put it in `.env`.
-If it is lost, copied, or exposed, revoke it immediately. Removing the local
-file alone does not revoke the underlying credential.
+Development uses the dev workspace's VM key and Secret Manager namespace.
+Install the key with the same group as the secrets directory and mode 0640.
+See [deployment](deployment.md) for provisioning and manual rotation.
 
 Cloud SQL uses a Private Service Connect endpoint and the Cloud SQL Auth Proxy with the service's
 identity. The application database password is read from Secret Manager;
 Terraform initializes the Cloud SQL user from the copied `database/app` secret.
 Cloud Run never receives a service-account key. Local Compose still generates
-its MariaDB root password in the ignored `secrets/mariadb_root_password` file.
+its MySQL root password in the ignored `secrets/mysql_root_password` file.
 
 All API replicas must use the same `pagination.signing_key` (normally loaded by
 the entrypoint from `SCRIBE_PAGE_TOKEN_SIGNING_KEY_FILE`). Startup fails if the
@@ -148,8 +138,8 @@ services so mode `0640` secret files work without root or world-readable bits.
 Important groups include:
 
 - public URL and CORS origins;
-- MariaDB and persistence paths;
-- Vault address, workspace, auth role, and secret paths;
+- MySQL and persistence paths;
+- Secret Manager project, prefix, and deployment workspace;
 - registered provider/segmentor endpoints and audiences;
 - IIIF public and internal origins;
 - queue backend, lease, retry, and retention settings;
@@ -221,7 +211,7 @@ Cloud deployments set `SECRET_MANAGER_PROJECT_ID` and `SECRET_MANAGER_PREFIX`.
 The secret adapter hashes logical workspace paths into deployment-specific
 secret names. Provider payloads are opaque JSON objects; neither values nor
 logical paths are printed by the copy command. See
-[deployment](deployment.md) for `make secret-manager-secrets` and the bootstrap
+[deployment](deployment.md) for the operator bootstrap-copy command and the
 sequence. API and worker replicas share the generated pagination and Triplet
 tokens through Secret Manager. Triplet stores Presentation resources in its
 own Cloud SQL database; its local image cache is disposable.
@@ -350,8 +340,7 @@ the Terraform/Compose wiring where applicable, and this page.
 Every OCR model with a DOI must also declare its exact `sha256` in the `ocr`
 model registry. The OCR matrix passes that digest into the image build, and the
 installer verifies the downloaded model before copying it into the runtime
-image. The Vault image similarly pins the official HashiCorp image digest;
-version bumps must update the version and digest together.
+image.
 
 ## Gemini line spend
 

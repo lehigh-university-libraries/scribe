@@ -1,7 +1,8 @@
 locals {
   # This identity is intentionally absent from every production and preview
   # state graph. Contributors impersonate it with short-lived ADC credentials;
-  # no service-account key resource belongs in this repository.
+  # this developer identity never gets a service-account key. The on-prem
+  # runtime has a separate, explicitly provisioned identity in onprem.tf.
   dev_external_ocr_enabled = terraform.workspace == "dev"
 }
 

@@ -27,7 +27,7 @@ registry instead.
    GCLOUD_PROJECT=scribe-test \
      WORKSPACE_SLUG=prod \
      IMAGE_TAG=0123456789abcdef \
-     make ocr-matrix
+     go run ./cmd/ocr-matrix
    ```
 
    It should emit a
@@ -58,7 +58,7 @@ image with that model's reviewed DOI, basename, and SHA-256, then register its
 selection in the server-owned segmentation model and endpoint environment.
 Update both API and worker wiring together.
 
-`make ocr-matrix-test` checks that the Dockerfile defaults and both local
+`go test ./internal/ocrimages` checks that the Dockerfile defaults and both local
 endpoint maps still match `config/ocr.yaml`.
 
 Do not silently route an unavailable model to `auto`. A local setup that cannot

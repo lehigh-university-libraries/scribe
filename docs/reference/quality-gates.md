@@ -17,6 +17,8 @@ Required pull-request checks cover:
   scanning, digest-pinned runtime images, and packaged-runtime smoke tests;
 - Terraform formatting/init/validation, rendered Compose checks, and the local
   runtime, Vault-init, and secret-generation script tests;
+- mocked Terraform plans for VM preparation, cutover, protected cloud defaults,
+  and invalid runtime selection, plus on-prem Compose persistence/edge checks;
 - Zensical documentation build.
 
 `make ci` is the local entrypoint and includes the same Trivy high/critical
@@ -30,8 +32,8 @@ not a substitute for a passing required job. `ci/run-ci.sh` owns the canonical
 `contracts`, `test`, `browser`, `recovery`, `security`, `infrastructure`, and
 `segmentor` groups; hosted jobs call those same groups in parallel while
 `make ci` runs them locally. The orchestrator creates a unique Compose project from the
-reviewed base file (never a developer's local override), lets Docker allocate a
-collision-free bridge, waits for MariaDB health before integration tests, and
+dedicated `ci/mysql-compose.yaml` fixture (never a developer's local override), lets Docker allocate a
+collision-free bridge, waits for MySQL health before integration tests, and
 removes its containers and volumes on success, failure, or interruption. It
 does not reuse or stop the normal development stack, so integration tests
 cannot silently skip on a clean checkout.
@@ -68,7 +70,7 @@ remains a convenience alias. The Pages workflow uploads the same ignored
 `site/` directory produced locally rather than maintaining another build
 recipe.
 
-The hosted browser job independently starts MariaDB and sets
+The hosted browser job independently starts MySQL and sets
 `SCRIBE_REQUIRE_BROWSER_BACKEND=true`; it cannot silently select in-browser
 persistence. The CI workflow no longer runs separately on `main` because the
 production workflow invokes the same reusable jobs for that SHA. Pull requests
@@ -90,7 +92,7 @@ save/reload/revision-conflict behavior, editable shortcut safety, and active
 Canvas event/persistence routing. The standalone persistence fixture is an
 in-browser CAS service for fast iteration. In `make ci`, Playwright instead calls the
 generated Connect client through Vite's production proxy configuration and a
-real handler backed by the isolated MariaDB project; CI requires that boundary
+real handler backed by the isolated MySQL project; CI requires that boundary
 and fails if it is unavailable. Tenant isolation, ingestion, and job recovery
 remain covered by their focused integration and smoke suites.
 
@@ -141,7 +143,7 @@ its own.
 
 Managed database acceptance is `make test-mysql`. It runs the full Go suite
 against digest-pinned MySQL 8.4 with the deployed Unicode collation, alongside
-the local MariaDB contract. Recovery smoke uses the same MySQL family and
+the local MySQL contract. Recovery smoke uses the same MySQL family and
 verifies migration-ledger, canonical/publication, and expired-lease recovery.
 
 The `segmentor-image` job runs `make segmentor-image-smoke` on an AMD64

@@ -16,13 +16,23 @@ make doctor
 Start the local stack:
 
 ```bash
+cp sample.env .env
+cp docker-compose.override-example.yaml docker-compose.override.yaml
+# Configure Secret Manager and install the dev VM key first (see below).
 make up
 docker compose ps
 ```
 
-The first run creates `.env`, a local Compose override, and missing local
-secrets. Locally owned secrets are random; only the externally managed Google
-credential mount starts as an empty `{}` placeholder. Compose builds any
+Set `SECRET_MANAGER_PROJECT_ID`, the dev `SECRET_MANAGER_PREFIX`, and
+`SCRIBE_DEPLOYMENT_WORKSPACE=dev` in `.env`. Obtain the `vm-scribe-dev` key
+from an operator using the [deployment procedure](../operations/deployment.md),
+and install it as `secrets/GOOGLE_APPLICATION_CREDENTIALS` (mode 0640, group
+of the secrets directory). OAuth and provider credentials remain in Secret
+Manager.
+
+The first run creates missing local secrets. Locally owned secrets are random; only a missing Google credential
+mount starts as an empty `{}` placeholder and cannot authenticate until the
+operator installs the dev key. Compose builds any
 missing API, worker, frontend, and local OCR images, so the first start can take
 several minutes. Later starts reuse those images. After changing backend,
 frontend, OCR, or `config.yaml` image inputs, rebuild explicitly:
@@ -44,16 +54,16 @@ make down
 Scribe maintains an ordered, checksummed migration ledger. The first production
 ledger has been deployed, so `0001_initial.sql` is permanently immutable and
 every schema change requires a new versioned file. If an older, unreleased
-checkout left a local MariaDB volume with a different `0001` checksum, reset
+checkout left a local MySQL volume with a different `0001` checksum, reset
 only that local database and start it clean:
 
 ```bash
-SCRIBE_CONFIRM_RESET_DEV_DB=delete-local-mariadb-data make reset-dev-db
+SCRIBE_CONFIRM_RESET_DEV_DB=delete-local-mysql-data make reset-dev-db
 make up
 ```
 
-The target validates the exact project-owned MariaDB container and volume,
-stops services that transitively depend on MariaDB, and removes only that
+The target validates the exact project-owned MySQL container and volume,
+stops services that transitively depend on MySQL, and removes only that
 container and volume. Uploads, cache, and Triplet data remain intact. The
 confirmation value is deliberately verbose because the database deletion is
 permanent. The helper refuses to run in CI and must never be used against a

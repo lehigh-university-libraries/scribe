@@ -16,6 +16,7 @@ locals {
       local.scribe_app_gsa_email,
     ],
     google_service_account.dev_external_ocr[*].email,
+    local.onprem_invoker_emails,
   )
 
   ocr_readiness_services = toset(compact([
@@ -128,6 +129,7 @@ resource "google_cloud_run_v2_service_iam_member" "kraken_invoker" {
 
   depends_on = [
     google_service_account.dev_external_ocr,
+    google_service_account.onprem,
     module.kraken,
     google_service_account.app,
     google_service_account.worker,

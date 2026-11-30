@@ -2,7 +2,7 @@
 
 The backend embeds ordered migrations from `internal/database/migrations` and
 runs them in a finite Cloud Run migration job before creating service revisions.
-Local API startup runs the same migrator. A MySQL/MariaDB advisory lock is held
+Local API startup runs the same migrator. A MySQL advisory lock is held
 on one pinned database session for the entire run, preventing concurrent schema
 changes.
 
@@ -15,7 +15,7 @@ internal/database/migrations/0002_add_example.sql
 Applied files are immutable. The migration ledger stores a SHA-256 checksum and
 startup fails if an applied file changes, if history contains an unknown newer
 version, or if applied history has a gap. Never edit, rename, or reorder an
-applied migration; add a later migration instead. MariaDB DDL may commit
+applied migration; add a later migration instead. MySQL DDL may commit
 implicitly, so the migrator writes a durable dirty row before the first
 statement and marks it complete only after every statement succeeds. A crash
 or failed statement therefore makes subsequent startup fail closed.
@@ -65,11 +65,11 @@ the fail-closed ledger invariant and reset only that development database
 instead:
 
 ```bash
-SCRIBE_CONFIRM_RESET_DEV_DB=delete-local-mariadb-data make reset-dev-db
+SCRIBE_CONFIRM_RESET_DEV_DB=delete-local-mysql-data make reset-dev-db
 make up-db
 ```
 
-The helper validates the exact Compose MariaDB container and project-owned
+The helper validates the exact Compose MySQL container and project-owned
 volume before deletion. It leaves uploads, cache, and Triplet volumes intact;
 it is not permitted in CI and is not for shared or production databases. See
 [local development](../getting-started/local-development.md#reset-an-obsolete-local-database)

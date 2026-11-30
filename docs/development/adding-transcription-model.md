@@ -52,7 +52,7 @@ An Ollama addition also creates an immutable build and Cloud Run route:
    GCLOUD_PROJECT=scribe-test \
      WORKSPACE_SLUG=prod \
      IMAGE_TAG=0123456789abcdef \
-     make ocr-matrix
+     go run ./cmd/ocr-matrix
    ```
 
    Confirm it emits one `ollama/<model>` entry with a stable service name and

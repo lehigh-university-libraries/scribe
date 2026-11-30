@@ -268,8 +268,6 @@ func New(cfg config.Config, configure ...Option) Registry {
 			url, audience := ollamaConfig.ResolveForModel(model)
 			if strings.TrimSpace(url) == "" {
 				url = ollamaConfig.URL
-			}
-			if strings.TrimSpace(audience) == "" {
 				audience = ollamaConfig.Audience
 			}
 			return exactEndpoint(url, audience)
@@ -683,8 +681,6 @@ func (r Registry) segmentationEndpoint(selection string) EndpointPolicy {
 	url, audience := r.segmentationEndpoints.ResolveForModel(selection)
 	if strings.TrimSpace(url) == "" {
 		url = r.segmentationEndpoints.URL
-	}
-	if strings.TrimSpace(audience) == "" {
 		audience = r.segmentationEndpoints.Audience
 	}
 	return exactEndpoint(url, audience)
@@ -724,4 +720,17 @@ func (d remoteDetector) DetectWords(ctx context.Context, imagePath string) ([]wo
 		return words, normalizeID(provider), err
 	}
 	return nil, "", fmt.Errorf("segmentation endpoint is not configured")
+}
+
+// EditorCharacters is server-owned presentation metadata, never model input.
+func (r Registry) EditorCharacters(providerID, modelID string) []string {
+	model, err := r.EffectiveModel(providerID, modelID)
+	if err != nil {
+		return nil
+	}
+	characters := []string{"æ", "œ", "ß", "ſ", "þ", "ð"}
+	if strings.EqualFold(providerID, "kraken") && strings.Contains(strings.ToLower(model), "catmus") {
+		characters = append(characters, "ꝑ", "ꝓ", "ꝗ", "⁊", "̄", "ꝰ")
+	}
+	return characters
 }

@@ -5,9 +5,8 @@ x-scribe-runtime-hardening: &scribe-runtime-hardening
   security_opt:
     - no-new-privileges:true
 
-# The init-only Vault helper runs from the same reviewed repository image as
-# the API. Terraform replaces this value with one digest for both services.
 x-scribe-api-image: &scribe-api-image ${SCRIBE_API_IMAGE:-scribe-api:local}
+x-scribe-triplet-image: &scribe-triplet-image ${TRIPLET_IMAGE:-ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85}
 
 # API and worker configuration must remain identical. Service-specific local
 # overrides can extend this map, but the base runtime has one source of truth.
@@ -17,29 +16,31 @@ x-scribe-app-env: &scribe-app-env
   SCRIBE_DEPLOYMENT_ENVIRONMENT: ${SCRIBE_DEPLOYMENT_ENVIRONMENT:-local}
   SCRIBE_DEPLOYED_API_IMAGE: *scribe-api-image
   SCRIBE_OTEL_EXPORTER: ${SCRIBE_OTEL_EXPORTER:-none}
-  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}
   API_INTERNAL_BASE: ${API_INTERNAL_BASE:-http://api:8080}
   PDF_EXPORT_URL: http://pdf-export:8080
-  AUTH_PREVIEW_ANONYMOUS: ${AUTH_PREVIEW_ANONYMOUS:-false}
-  VAULT_ADDRESS: ${VAULT_ADDRESS:-}
-  VAULT_WORKSPACE: ${VAULT_WORKSPACE:-dev}
-  VAULT_SECRET_PREFIX: ${VAULT_SECRET_PREFIX:-scribe/dev}
-  VAULT_GCP_AUTH_ROLE: ${VAULT_GCP_AUTH_ROLE:-scribe-app}
+  AUTH_PREVIEW_ANONYMOUS: "false"
+  SECRET_MANAGER_PROJECT_ID: ${SECRET_MANAGER_PROJECT_ID:?set SECRET_MANAGER_PROJECT_ID in .env}
+  SECRET_MANAGER_PREFIX: ${SECRET_MANAGER_PREFIX:?set SECRET_MANAGER_PREFIX in .env}
+  SCRIBE_DEPLOYMENT_WORKSPACE: ${SCRIBE_DEPLOYMENT_WORKSPACE:?set SCRIBE_DEPLOYMENT_WORKSPACE in .env}
+  DATABASE_HOST: mysql
+  DATABASE_PASSWORD_FILE: /run/secrets/mysql_password
   OLLAMA_URL: ${OLLAMA_URL:-http://localhost:11434}
   OLLAMA_AUDIENCE: ${OLLAMA_AUDIENCE:-}
+  OLLAMA_MODELS_JSON: ${OLLAMA_MODELS_JSON:-}
   OLLAMA_MODEL_ENDPOINTS_JSON: ${OLLAMA_MODEL_ENDPOINTS_JSON:-}
   SEGMENTATION_SERVICE_URL: ${SEGMENTATION_SERVICE_URL:-}
   SEGMENTATION_SERVICE_AUDIENCE: ${SEGMENTATION_SERVICE_AUDIENCE:-}
   SEGMENTATION_MODEL_ENDPOINTS_JSON: ${SEGMENTATION_MODEL_ENDPOINTS_JSON:-}
-  IIIF_BASE: ${IIIF_BASE:-/iiif/3}
+  IIIF_BASE: ${IIIF_BASE:-${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}/iiif/3}
   IIIF_INTERNAL_BASE: ${IIIF_INTERNAL_BASE:-http://triplet:8080/iiif/3}
   IIIF_SOURCE_BASE: ${IIIF_SOURCE_BASE:-http://api:8080/static/uploads}
   TRIPLET_SOURCE_READ_TOKEN_FILE: /run/secrets/triplet_source_read_token
-  TRIPLET_PRESENTATION_BASE: ${TRIPLET_PRESENTATION_BASE-http://localhost/presentation/v3}
+  TRIPLET_PRESENTATION_BASE: ${TRIPLET_PRESENTATION_BASE:-${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}/presentation/v3}
   TRIPLET_PRESENTATION_INTERNAL_BASE: ${TRIPLET_PRESENTATION_INTERNAL_BASE-http://triplet:8080/presentation/v3}
   TRIPLET_PRESENTATION_WRITE_TOKEN_FILE: /run/secrets/triplet_presentation_write_token
   SCRIBE_PAGE_TOKEN_SIGNING_KEY_FILE: /run/secrets/page_token_signing_key
-  TRANSCRIPTION_QUEUE_BACKEND: ${TRANSCRIPTION_QUEUE_BACKEND:-database}
+  TRANSCRIPTION_QUEUE_BACKEND: database
   TRANSCRIPTION_MAX_ACTIVE_JOBS_PER_WORKSPACE: ${TRANSCRIPTION_MAX_ACTIVE_JOBS_PER_WORKSPACE:-}
   STORAGE_MAX_BYTES_PER_WORKSPACE: ${STORAGE_MAX_BYTES_PER_WORKSPACE:-}
   STORAGE_MAX_BYTES_TOTAL: ${STORAGE_MAX_BYTES_TOTAL:-}
@@ -52,75 +53,39 @@ x-scribe-app-env: &scribe-app-env
   STORAGE_NORMALIZATION_CACHE_MAX_AGE: ${STORAGE_NORMALIZATION_CACHE_MAX_AGE:-}
   IIIF_MAX_MANIFEST_CANVASES: ${IIIF_MAX_MANIFEST_CANVASES:-}
   IIIF_MAX_MANIFEST_IMPORT_BYTES: ${IIIF_MAX_MANIFEST_IMPORT_BYTES:-}
-  PUBSUB_PROJECT_ID: ${PUBSUB_PROJECT_ID:-}
-  PUBSUB_TRANSCRIPTION_TOPIC_ID: ${PUBSUB_TRANSCRIPTION_TOPIC_ID:-scribe-transcription-jobs}
-  PUBSUB_TRANSCRIPTION_SUBSCRIPTION_ID: ${PUBSUB_TRANSCRIPTION_SUBSCRIPTION_ID:-scribe-transcription-workers}
-  SCRIBE_UPLOADS_BUCKET: ${SCRIBE_UPLOADS_BUCKET:-}
+  SCRIBE_UPLOADS_BUCKET: ""
   SCRIBE_UPLOADS_PREFIX: ${SCRIBE_UPLOADS_PREFIX:-uploads}
   KRAKEN_MODEL_ENDPOINTS_JSON: ${KRAKEN_MODEL_ENDPOINTS_JSON:-}
   SERVER_TRUSTED_PROXY_CIDRS: ${SERVER_TRUSTED_PROXY_CIDRS:-}
-  SERVER_TRUSTED_PROXY_HOSTS: ${SERVER_TRUSTED_PROXY_HOSTS:-traefik}
+  SERVER_TRUSTED_PROXY_HOSTS: frontend
 
 services:
-  mariadb:
-    image: mariadb:13.0@sha256:f4054da26e3a9dd6c8b5cc97363e544408b15c0fb369d7359c25dc04826eb6e1
+  mysql:
+    image: mysql:8.4.8@sha256:2952e3be7807f06fc18de50b3ea1a632d5c70d63482ff7d7376fe3aa8999babf
     environment:
-      MARIADB_DATABASE: scribe
-      MARIADB_USER: scribe
-      MARIADB_PASSWORD_FILE: /run/secrets/mariadb_password
-      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+      MYSQL_DATABASE: scribe
+      MYSQL_USER: scribe
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
     volumes:
-      - mariadb-data:/var/lib/mysql
+      - mysql-data:/var/lib/mysql
+      - ./conf/mysql/10-triplet.sql:/docker-entrypoint-initdb.d/10-triplet.sql:ro
     secrets:
-      - mariadb_password
-      - mariadb_root_password
+      - mysql_password
+      - mysql_root_password
     group_add:
       - ${SCRIBE_SECRETS_GID:-10001}
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: unless-stopped
     stop_grace_period: 30s
 
-  traefik:
-    image: traefik:v3.7.16@sha256:1336e85aaed293bd63d005086e0dd013b04078b26aaeb1c18b26a2f928af7e65
-    restart: unless-stopped
-    command:
-      - --api.insecure=false
-      - --api.dashboard=false
-      - --ping=true
-      - --entryPoints.http.address=:80
-      - --entryPoints.http.forwardedHeaders.insecure=false
-      - --entryPoints.http.forwardedHeaders.trustedIPs=${TRAEFIK_FORWARDED_TRUSTED_IPS:-127.0.0.1/32}
-      # PPB and the frontend normalize X-Forwarded-For to one validated client.
-      # Do not append the frontend's VPC address or Go will rate-limit every
-      # browser behind the sidecar as one client.
-      - --entryPoints.http.forwardedHeaders.notAppendXForwardedFor=true
-      - --providers.file.directory=/etc/traefik/dynamic
-      - --providers.file.watch=true
-    ports:
-      - "80:80"
-    volumes:
-      - ./conf/traefik/dynamic:/etc/traefik/dynamic:ro
-    depends_on:
-      api:
-        condition: service_healthy
-      triplet:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
-    stop_grace_period: 20s
-
   api:
     <<: *scribe-runtime-hardening
     image: *scribe-api-image
-    build: .
     networks:
       - default
       - pdf-export
@@ -134,6 +99,7 @@ services:
       - cache-data:/app/cache
     secrets:
       - GOOGLE_APPLICATION_CREDENTIALS
+      - mysql_password
       - triplet_source_read_token
       - triplet_presentation_write_token
       - page_token_signing_key
@@ -142,7 +108,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=1g,mode=1777
     depends_on:
-      mariadb:
+      mysql:
         condition: service_healthy
       triplet:
         condition: service_healthy
@@ -160,7 +126,6 @@ services:
   pdf-export:
     <<: *scribe-runtime-hardening
     image: *scribe-api-image
-    build: .
     entrypoint: ["/app/scyllaridae"]
     environment:
       SCYLLARIDAE_YML_PATH: /app/scyllaridae.yml
@@ -189,7 +154,6 @@ services:
   worker:
     <<: *scribe-runtime-hardening
     image: *scribe-api-image
-    build: .
     labels:
       org.libops.scribe.local-token-generation: ${SCRIBE_LOCAL_TOKEN_GENERATION:-initial}
     command: ["/app/scribe-worker"]
@@ -199,6 +163,7 @@ services:
       - cache-data:/app/cache
     secrets:
       - GOOGLE_APPLICATION_CREDENTIALS
+      - mysql_password
       - triplet_source_read_token
       - triplet_presentation_write_token
       - page_token_signing_key
@@ -207,7 +172,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=1g,mode=1777
     depends_on:
-      mariadb:
+      mysql:
         condition: service_healthy
       api:
         condition: service_healthy
@@ -224,19 +189,20 @@ services:
 
   triplet:
     <<: *scribe-runtime-hardening
-    image: ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85
+    image: *scribe-triplet-image
     labels:
       org.libops.scribe.local-token-generation: ${SCRIBE_LOCAL_TOKEN_GENERATION:-initial}
     environment:
-      TRIPLET_PUBLIC_BASE_URL: ${TRIPLET_PUBLIC_BASE_URL:-${PUBLIC_BASE_URL:-http://localhost}}
+      TRIPLET_PUBLIC_BASE_URL: ${TRIPLET_PUBLIC_BASE_URL:-${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}}
       TRIPLET_PRESENTATION_WRITE_TOKEN_FILE: /run/secrets/triplet_presentation_write_token
+      DATABASE_PASSWORD_FILE: /run/secrets/mysql_password
     volumes:
       - ./triplet.config.yaml:/etc/triplet/config.yaml:ro
       - ./scripts/triplet-entrypoint.sh:/usr/local/bin/scribe-triplet-entrypoint:ro
-      - uploads-data:/var/lib/triplet/images
-      - triplet-presentation-data:/var/lib/triplet/presentation
+      - uploads-data:/var/lib/triplet/images:ro
       - triplet-cache-data:/var/lib/triplet/cache
     secrets:
+      - mysql_password
       - triplet_presentation_write_token
     group_add:
       - ${SCRIBE_SECRETS_GID:-10001}
@@ -244,6 +210,9 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,size=1g,mode=1777
     entrypoint: ["/bin/sh", "/usr/local/bin/scribe-triplet-entrypoint"]
     command: ["-config", "/etc/triplet/config.yaml"]
+    depends_on:
+      triplet-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "triplet-healthcheck", "-url", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -252,39 +221,61 @@ services:
     restart: unless-stopped
     stop_grace_period: 20s
 
-  vault-init:
-    image: *scribe-api-image
+  frontend:
+    image: ${SCRIBE_FRONTEND_IMAGE:-scribe-frontend:local}
+    ports:
+      - "127.0.0.1:8888:8888"
+    environment:
+      SCRIBE_FRONTEND_BACKEND_ORIGIN: http://api:8080
+      SCRIBE_FRONTEND_EDGE_MODE: proxy
+      SCRIBE_FRONTEND_ALLOWED_IPS: ${SCRIBE_FRONTEND_ALLOWED_IPS:-[]}
+      SCRIBE_FRONTEND_PRESENTATION_ORIGIN: http://triplet:8080
+    depends_on:
+      api:
+        condition: service_healthy
+      triplet:
+        condition: service_healthy
     read_only: true
-    user: "0:0"
     cap_drop:
       - ALL
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
-    profiles: ["init"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8888/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    stop_grace_period: 20s
+
+  triplet-migrate:
+    labels:
+      org.libops.scribe.local-token-generation: ${SCRIBE_LOCAL_TOKEN_GENERATION:-initial}
+    image: *scribe-triplet-image
+    entrypoint: [/bin/sh, /usr/local/bin/scribe-triplet-entrypoint]
+    command: [-config, /etc/triplet/config.yaml, -migrate-presentation-mariadb]
     environment:
-      VAULT_ADDRESS: ${VAULT_ADDRESS:-}
-      VAULT_GCP_AUTH_ROLE: ${VAULT_GCP_AUTH_ROLE:-scribe-app}
-      VAULT_KV_MOUNT: ${VAULT_KV_MOUNT:-secret}
-      VAULT_SECRET_PREFIX: ${VAULT_SECRET_PREFIX:-scribe/dev}
-      VAULT_DATABASE_APP_PATH: ${VAULT_DATABASE_APP_PATH:-scribe/dev/database/app}
-      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/GOOGLE_APPLICATION_CREDENTIALS
-      OUT_DIR: /out
-      HOST_UID: ${HOST_UID:-}
-      HOST_GID: ${HOST_GID:-}
+      TRIPLET_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}
+      DATABASE_PASSWORD_FILE: /run/secrets/mysql_password
+    volumes:
+      - ./triplet.config.yaml:/etc/triplet/config.yaml:ro
+      - ./scripts/triplet-entrypoint.sh:/usr/local/bin/scribe-triplet-entrypoint:ro
     secrets:
-      - GOOGLE_APPLICATION_CREDENTIALS
+      - triplet_presentation_write_token
+      - mysql_password
     group_add:
       - ${SCRIBE_SECRETS_GID:-10001}
-    volumes:
-      - ./secrets:/out
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
-    entrypoint:
-      - /bin/sh
-      - /usr/local/bin/vault-init.sh
+    depends_on:
+      mysql:
+        condition: service_healthy
     restart: "no"
 
 networks:
@@ -293,24 +284,22 @@ networks:
     internal: true
 
 volumes:
-  mariadb-data:
-    name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-mariadb-data"
+  mysql-data:
+    name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-mysql-data"
   uploads-data:
     name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-uploads-data"
   cache-data:
     name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-cache-data"
-  triplet-presentation-data:
-    name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-triplet-presentation-data"
   triplet-cache-data:
     name: "${COMPOSE_PROJECT_NAME:-scribe}-${SCRIBE_DATA_GENERATION:-canonical-v2}-triplet-cache-data"
 
 secrets:
   GOOGLE_APPLICATION_CREDENTIALS:
     file: ./secrets/GOOGLE_APPLICATION_CREDENTIALS
-  mariadb_password:
-    file: ./secrets/mariadb_password
-  mariadb_root_password:
-    file: ./secrets/mariadb_root_password
+  mysql_password:
+    file: ./secrets/mysql_password
+  mysql_root_password:
+    file: ./secrets/mysql_root_password
   triplet_presentation_write_token:
     file: ./secrets/triplet_presentation_write_token
   triplet_source_read_token:

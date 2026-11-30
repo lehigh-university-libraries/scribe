@@ -142,7 +142,7 @@ or deployment-wide credential.
 
 Do not put a Gemini key in `.env` or `GEMINI_API_KEY`; Scribe does not consume
 that variable for provider credentials. The deployment-wide secret written by
-`make vault-secrets` is also not eligible for durable workspace jobs. Store the
+the deployment bootstrap secrets is also not eligible for durable workspace jobs. Store the
 key through **Provider secrets** so queued work resolves the workspace-scoped
 secret-store locator.
 

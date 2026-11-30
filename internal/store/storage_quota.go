@@ -811,7 +811,14 @@ func (s *ItemStore) RebuildStorageQuotaUsage(ctx context.Context) error {
 		return fmt.Errorf("rebuild storage quota usage: begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	queries := s.q.WithTx(tx)
+	if err := rebuildStorageQuotaUsage(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func rebuildStorageQuotaUsage(ctx context.Context, tx *sql.Tx) error {
+	queries := db.New(tx)
 	lockedRows, err := queries.LockAllTenantStorageQuotaUsage(ctx)
 	if err != nil {
 		return fmt.Errorf("rebuild storage quota usage: lock tenant rows: %w", err)
@@ -882,9 +889,6 @@ func (s *ItemStore) RebuildStorageQuotaUsage(ctx context.Context) error {
 	}
 	if err := queries.DeleteOrphanStorageQuotaUsage(ctx); err != nil {
 		return fmt.Errorf("rebuild storage quota usage: delete orphan rows: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("rebuild storage quota usage: commit: %w", err)
 	}
 	return nil
 }

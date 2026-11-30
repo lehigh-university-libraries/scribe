@@ -2,6 +2,19 @@
 
 set -eu
 
+if [ -n "${DATABASE_PASSWORD_FILE:-}" ]; then
+  if [ ! -r "$DATABASE_PASSWORD_FILE" ]; then
+    echo "Database password file is not readable." >&2
+    exit 1
+  fi
+  DATABASE_PASSWORD="$(cat "$DATABASE_PASSWORD_FILE")"
+  if [ -z "$DATABASE_PASSWORD" ]; then
+    echo "Database password file is empty." >&2
+    exit 1
+  fi
+  export DATABASE_PASSWORD
+fi
+
 # Scribe reads runtime config from /etc/scribe/config.yaml. That YAML may
 # interpolate selected container env vars such as PUBLIC_BASE_URL,
 # VAULT_ADDRESS, OLLAMA_URL, and VAULT_TOKEN.

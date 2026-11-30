@@ -31,7 +31,7 @@ check "readiness_identity_isolated" {
 }
 
 resource "google_cloud_run_v2_job" "backend_readiness" {
-  count = trimspace(local.frontend_image) == "" ? 0 : 1
+  count = var.cloud_application_enabled && trimspace(local.frontend_image) != "" ? 1 : 0
 
   name                = "${local.name}-${local.workspace_slug}-backend-readiness"
   location            = var.region
@@ -75,7 +75,7 @@ resource "google_cloud_run_v2_job" "backend_readiness" {
         }
         env {
           name  = "SCRIBE_WORKER_ORIGIN"
-          value = google_cloud_run_v2_service.worker.uri
+          value = google_cloud_run_v2_service.worker[0].uri
         }
       }
 
@@ -192,15 +192,19 @@ check "production_deep_readiness_targets" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "worker_readiness" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   project  = var.project_id
   location = var.region
-  name     = google_cloud_run_v2_service.worker.name
+  name     = google_cloud_run_v2_service.worker[0].name
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.backend_readiness.email}"
 }
 
 # Readiness belongs to Terraform apply, including operator-driven Make targets.
 resource "terraform_data" "readiness" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   triggers_replace = [
     local.frontend_image,
     jsonencode(local.ocr_images),

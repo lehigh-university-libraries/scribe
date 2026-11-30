@@ -5,13 +5,13 @@ behavior where data can drift.
 
 ```bash
 make check              # fast lint/generated/unit pre-push loop
-make test-backend-fast  # cached, parallel Go unit/race tests without MariaDB
+make test-backend-fast  # cached, parallel Go unit/race tests without MySQL
 make test-backend       # Go unit/race and DB tests
 make test-frontend      # web + plugin tests and production builds
 make test-browser       # real Chromium editor/session/geometry acceptance
 make e2e-smoke          # focused DB-backed ingest/revision subset
 make backup-restore-smoke # isolated DB/blob restore + job recovery
-make ocr-matrix-test    # OCR catalog, route, and baked-artifact invariants
+go test ./internal/ocrimages    # OCR catalog, route, and baked-artifact invariants
 make ocr-build-tags     # default, remoteocr, and localocr builds
 make export-schema-check # PAGE 2019-07-15 + ALTO 4.4 XSD validation
 make ci                 # complete local CI contract
@@ -45,7 +45,7 @@ fast target omits export-schema validation and DB-backed acceptance tests.
 Containerized Go gates keep module and build caches in named Docker volumes.
 The Dockerfile's `test-runner` stage pins `build-base` and `xmllint`, so repeated
 test invocations reuse a prepared image instead of installing Alpine packages
-on every run. The test source and MariaDB data remain isolated: `make ci` still
+on every run. The test source and MySQL data remain isolated: `make ci` still
 creates and removes a unique database project on every run, while Go validates
 cached modules and build artifacts against `go.sum` and source build IDs. Go's
 build cache can also hold successful test results, so the full backend and
@@ -58,7 +58,7 @@ the unique Compose project that isolates the suite. Explicit goroutine and
 race tests inside each package still run concurrently.
 
 Required local and hosted CI set `SCRIBE_REQUIRE_TEST_DB=true`, so the backend
-gate fails if it cannot attach to the isolated MariaDB service. The focused
+gate fails if it cannot attach to the isolated MySQL service. The focused
 `make e2e-smoke` target remains available for fast ingest/revision iteration;
 the required gate does not rerun that subset after `go test ./...` has already
 executed the same DB-backed tests.
@@ -100,12 +100,12 @@ Its harness imports production modules rather than copying editor behavior:
   offset, scroll, pan, and zoom;
 - `editor/session.js` owns dirty-state and three-way background rebasing;
 - `ScribeAnnotationAdapter` performs save, reload, and stale-revision handling
-  through the generated Connect client and the real MariaDB-backed canonical
+  through the generated Connect client and the real MySQL-backed canonical
   page repository when the test database is running.
 
 `make ci` requires that database-backed boundary; the browser gate fails rather
 than silently substituting a fake. A deterministic in-browser CAS implementation
-remains available for fast standalone `make test-browser` runs when MariaDB is
+remains available for fast standalone `make test-browser` runs when MySQL is
 not running. Authentication policy, a full live Mirador workspace, and worker
 delivery remain covered by the required Go integration suite; `make e2e-smoke`
 selects the core ingest/revision cases for focused iteration.

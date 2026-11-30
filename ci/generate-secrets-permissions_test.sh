@@ -17,8 +17,8 @@ cp "$ROOT_DIR/generate-secrets.sh" "$project/generate-secrets.sh"
 touch "$project/docker-compose.yaml" "$project/.env"
 
 credential="$project/secrets/GOOGLE_APPLICATION_CREDENTIALS"
-database_password="$project/secrets/mariadb_password"
-root_password="$project/secrets/mariadb_root_password"
+database_password="$project/secrets/mysql_password"
+root_password="$project/secrets/mysql_root_password"
 page_key="$project/secrets/page_token_signing_key"
 presentation_token="$project/secrets/triplet_presentation_write_token"
 source_token="$project/secrets/triplet_source_read_token"
@@ -47,22 +47,14 @@ if [[ "$*" == *"config --format json"* ]]; then
     --arg page "$TEST_PAGE_KEY" \
     --arg presentation "$TEST_PRESENTATION_TOKEN" \
     --arg source "$TEST_SOURCE_TOKEN" \
-    --arg vault_address "${TEST_VAULT_ADDRESS:-}" \
     '{
       secrets: {
         GOOGLE_APPLICATION_CREDENTIALS: {file: $credential},
-        mariadb_password: {file: $database},
-        mariadb_root_password: {file: $root},
+        mysql_password: {file: $database},
+        mysql_root_password: {file: $root},
         page_token_signing_key: {file: $page},
         triplet_presentation_write_token: {file: $presentation},
         triplet_source_read_token: {file: $source}
-      },
-      services: {
-        "vault-init": {
-          environment: {
-            VAULT_ADDRESS: $vault_address
-          }
-        }
       }
     }'
   exit 0
@@ -70,9 +62,6 @@ fi
 if [[ "$*" == *"ps --all --quiet api worker triplet"* ]]; then
   printf '%s' "${TEST_RUNNING_CONSUMER_IDS:-}"
   exit 0
-fi
-if [[ "$*" == *"--profile init run --rm -T vault-init"* ]]; then
-  exit "${TEST_VAULT_RUN_STATUS:-0}"
 fi
 echo "unexpected docker invocation: $*" >&2
 exit 1
@@ -138,7 +127,7 @@ run_generator >"$success_output" 2>&1 ||
     sed -n '1,120p' "$success_output" >&2
     fail "valid local secret state was rejected"
   }
-expected_success_trace=$'SCRIBE_APP_INIT_TRACE_V1 stage=secrets-script-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-directory-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-group-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-env-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-compose-list-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-compose-list-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-files-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-vault-config-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-vault-config-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-vault-sync-complete\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-permissions-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-permissions-complete'
+expected_success_trace=$'SCRIBE_APP_INIT_TRACE_V1 stage=secrets-script-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-directory-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-group-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-env-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-compose-list-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-compose-list-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-files-ready\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-permissions-start\nSCRIBE_APP_INIT_TRACE_V1 stage=secrets-permissions-complete'
 [[ "$(grep '^SCRIBE_APP_INIT_TRACE_V1 ' "$success_output")" == "$expected_success_trace" ]] ||
   fail "successful generation emitted an unexpected fixed trace sequence"
 
@@ -157,7 +146,7 @@ for secret in \
     fail "a locally managed secret was not normalized to mode 0640"
 done
 [[ "$(wc -c <"$database_password")" -gt 0 ]] ||
-  fail "the Vault-sourced database password is empty"
+  fail "the locally generated database password is empty"
 for secret in "$root_password" "$page_key" "$presentation_token" "$source_token"; do
   [[ "$(wc -c <"$secret")" -ge 32 ]] ||
     fail "a generated secret is too short"
@@ -484,21 +473,6 @@ run_generator >"$TEST_DIR/post-write-stat-retry.out" 2>&1 ||
 [[ "$(wc -c <"$source_token")" -eq 32 &&
   "$(stat -c '%d:%i' "$source_token")" == "$stat_failure_inode" ]] ||
   fail "post-write metadata retry did not repair the same inode"
-
-set +e
-TEST_VAULT_ADDRESS='http://vault.test:8200' TEST_VAULT_RUN_STATUS=23 \
-  run_generator >"$TEST_DIR/vault-failure.out" 2>&1
-vault_status=$?
-set -e
-[[ "$vault_status" -eq 23 ]] ||
-  fail "the Vault sync failure status was not preserved"
-[[ "$(grep '^SCRIBE_APP_INIT_TRACE_V1 ' "$TEST_DIR/vault-failure.out" | tail -n 1)" == \
-  'SCRIBE_APP_INIT_TRACE_V1 stage=secrets-vault-run-failed' ]] ||
-  fail "Vault failure did not stop at its fixed failure stage"
-if grep -Fq 'SCRIBE_APP_INIT_TRACE_V1 stage=secrets-permissions-start' \
-  "$TEST_DIR/vault-failure.out"; then
-  fail "permission normalization ran after a failed Vault sync"
-fi
 
 rm -f "$source_token"
 outside="$TEST_DIR/outside-secret"

@@ -20,17 +20,9 @@ keys with empty scopes remain denied and must be recreated.
 
 ## Run locally
 
-Prerequisites are Git, jq, and Docker with the Compose v2 plugin.
-
-```bash
-make doctor
-make up
-docker compose ps
-```
-
-The first start builds the frontend and local OCR helper and may take several
-minutes. Open <http://localhost/> once services are healthy. Stop without
-deleting persistent volumes with `make down`.
+Follow the [quick start](docs/getting-started/index.md) to configure the dev
+Secret Manager identity and optional local build override, then run `make up`.
+For the VM runtime and cutover, follow [deployment](docs/operations/deployment.md).
 
 ## Develop
 

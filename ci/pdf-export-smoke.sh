@@ -14,6 +14,10 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$repo_root"
+PUBLIC_BASE_URL=https://scribe.example.org \
+SECRET_MANAGER_PROJECT_ID=example-project \
+SECRET_MANAGER_PREFIX=scribe-secret \
+SCRIBE_DEPLOYMENT_WORKSPACE=prod \
 docker compose -f docker-compose.yaml config --format json | jq -e '
   .networks["pdf-export"].internal == true and
   (.services["pdf-export"].networks | keys) == ["pdf-export"] and

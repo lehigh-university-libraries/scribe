@@ -10,5 +10,5 @@ export COMPOSE_FILE
 cleanup() { docker compose down --volumes --remove-orphans >/dev/null; }
 trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 180
-MARIADB_PASSWORD=mysql-contract-password SCRIBE_REQUIRE_TEST_DB=true \
+MYSQL_PASSWORD=mysql-contract-password SCRIBE_REQUIRE_TEST_DB=true \
   SCRIBE_TEST_DB_PASSWORD=mysql-contract-password ./ci/test.sh

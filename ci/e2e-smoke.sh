@@ -13,29 +13,29 @@ fi
 
 test -f .env || cp sample.env .env
 bash generate-secrets.sh
-docker compose up -d --wait --wait-timeout 120 mariadb
+docker compose up -d --wait --wait-timeout 120 mysql
 
-MARIADB_ID="$(docker compose ps -q mariadb | head -1)"
-if [ -z "${MARIADB_ID}" ]; then
-  echo "Error: mariadb container is not running." >&2
+MYSQL_ID="$(docker compose ps -q mysql | head -1)"
+if [ -z "${MYSQL_ID}" ]; then
+  echo "Error: mysql container is not running." >&2
   exit 1
 fi
 
-NETWORK="$(docker inspect "${MARIADB_ID}" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')"
+NETWORK="$(docker inspect "${MYSQL_ID}" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')"
 if [ -z "${NETWORK}" ]; then
   echo "Error: could not detect the docker compose network." >&2
   exit 1
 fi
 
-DB_USER="${MARIADB_USER:-scribe}"
-DB_NAME="${MARIADB_DATABASE:-scribe}"
-if [ -f "./secrets/mariadb_password" ]; then
-  DB_PASSWORD="$(tr -d '\n' < ./secrets/mariadb_password)"
+DB_USER="${MYSQL_USER:-scribe}"
+DB_NAME="${MYSQL_DATABASE:-scribe}"
+if [ -f "./secrets/mysql_password" ]; then
+  DB_PASSWORD="$(tr -d '\n' < ./secrets/mysql_password)"
 else
   DB_PASSWORD="scribe"
 fi
 
-TEST_DSN_VALUE="${DB_USER}:${DB_PASSWORD}@tcp(mariadb:3306)/${DB_NAME}?parseTime=true"
+TEST_DSN_VALUE="${DB_USER}:${DB_PASSWORD}@tcp(mysql:3306)/${DB_NAME}?parseTime=true"
 # This script is evaluated inside the Go test container, where PATH must expand.
 # shellcheck disable=SC2016
 RUN_TESTS='

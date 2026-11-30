@@ -17,8 +17,8 @@ describe("frontend proxy header boundaries", () => {
       accept: "application/json",
     })).toEqual({ accept: "application/json" });
   });
-  it("accepts direct Cloud Run HTTPS and ignores a spoofed forwarded host", () => {
-    const options = { edgeMode: "cloudrun", requestHost: "scribe-123.us-east5.run.app" };
+  it.each(["cloudrun", "proxy"])("accepts %s HTTPS and ignores a spoofed forwarded host", (edgeMode) => {
+    const options = { edgeMode, requestHost: "scribe.example.org" };
     const headers = { "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": "evil.example" };
     expect(resolveForwardingIdentity(headers, options)).toEqual({ clientAddress: "203.0.113.9", host: options.requestHost, proto: "https" });
     expect(() => resolveForwardingIdentity({ ...headers, "x-forwarded-for": "198.51.100.2, 203.0.113.9" }, options)).toThrow(/topology/);

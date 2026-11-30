@@ -189,7 +189,7 @@ resource "google_secret_manager_secret_version" "database" {
     }
   )
 }
-# make secret-manager-secrets creates and verifies these before the first apply.
+# The operator bootstrap-copy command creates and verifies these before the first apply.
 # Adopt the exact named resources without putting OAuth/provider payloads in state.
 import {
   for_each = local.is_preview_workspace ? {} : local.bootstrap_paths
@@ -296,7 +296,7 @@ resource "google_project_iam_member" "provider_secrets" {
   }
 }
 resource "google_cloud_run_v2_job" "migrate" {
-  for_each            = toset(["scribe", "triplet"])
+  for_each            = var.cloud_application_enabled ? toset(["scribe", "triplet"]) : toset([])
   name                = "${local.name}-migrate-${each.key}"
   location            = var.region
   deletion_protection = false
@@ -355,16 +355,20 @@ resource "google_cloud_run_v2_job" "migrate" {
   depends_on = [google_secret_manager_secret_iam_member.runtime, google_secret_manager_secret_iam_member.bootstrap, google_project_iam_member.sql_client, google_sql_user.application, google_sql_database.application, google_sql_database.triplet, google_compute_forwarding_rule.sql, google_dns_record_set.sql]
 }
 resource "terraform_data" "migrate" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   triggers_replace = [local.api_image, data.google_artifact_registry_docker_image.triplet.self_link, google_sql_database_instance.application.connection_name, google_secret_manager_secret_version.runtime["triplet-dsn"].version]
   provisioner "local-exec" {
     command = "gcloud run jobs execute '${google_cloud_run_v2_job.migrate["scribe"].name}' --project '${var.project_id}' --region '${var.region}' --wait && gcloud run jobs execute '${google_cloud_run_v2_job.migrate["triplet"].name}' --project '${var.project_id}' --region '${var.region}' --wait"
   }
 }
 resource "google_cloud_run_v2_service" "application" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   name                = local.name
   project             = var.project_id
   location            = var.region
-  deletion_protection = local.is_prod_workspace
+  deletion_protection = local.is_prod_workspace && !var.onprem_enabled
   scaling {
     min_instance_count = 0
   }
@@ -556,10 +560,12 @@ resource "google_cloud_run_v2_service" "application" {
   depends_on = [terraform_data.migrate, google_secret_manager_secret_iam_member.runtime, google_project_iam_member.provider_secrets]
 }
 resource "google_cloud_run_v2_service" "worker" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   name                = "${local.name}-worker"
   project             = var.project_id
   location            = var.region
-  deletion_protection = local.is_prod_workspace
+  deletion_protection = local.is_prod_workspace && !var.onprem_enabled
   scaling {
     min_instance_count = 0
   }
@@ -745,9 +751,11 @@ resource "google_cloud_run_v2_service" "worker" {
   depends_on = [terraform_data.migrate, google_secret_manager_secret_iam_member.runtime, google_project_iam_member.provider_secrets]
 }
 resource "google_cloud_run_v2_service_iam_member" "public" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   project  = var.project_id
   location = var.region
-  name     = google_cloud_run_v2_service.application.name
+  name     = google_cloud_run_v2_service.application[0].name
   role     = "roles/run.invoker"
   member   = "allUsers"
 }
@@ -776,9 +784,11 @@ resource "google_service_account" "worker_invoker" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "worker_delivery" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   project  = var.project_id
   location = var.region
-  name     = google_cloud_run_v2_service.worker.name
+  name     = google_cloud_run_v2_service.worker[0].name
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.worker_invoker.email}"
 }
@@ -790,6 +800,8 @@ resource "google_service_account_iam_member" "pubsub_worker_token" {
 }
 
 resource "google_cloud_scheduler_job" "worker_maintenance" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   name    = "${local.name}-worker-maintenance"
   project = var.project_id
   # Scheduler is unavailable in the runtime's default us-east5 region.
@@ -799,11 +811,11 @@ resource "google_cloud_scheduler_job" "worker_maintenance" {
   time_zone        = "Etc/UTC"
   attempt_deadline = "300s"
   http_target {
-    uri         = "${google_cloud_run_v2_service.worker.uri}/internal/maintenance"
+    uri         = "${google_cloud_run_v2_service.worker[0].uri}/internal/maintenance"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.worker_invoker.email
-      audience              = google_cloud_run_v2_service.worker.uri
+      audience              = google_cloud_run_v2_service.worker[0].uri
     }
   }
   depends_on = [google_cloud_run_v2_service_iam_member.worker_delivery]
@@ -821,15 +833,17 @@ resource "google_pubsub_topic_iam_member" "maintenance_publisher" {
 }
 
 resource "google_pubsub_subscription" "worker_maintenance" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   name                       = "${local.name}-worker-maintenance"
   topic                      = google_pubsub_topic.worker_maintenance.id
   ack_deadline_seconds       = 300
   message_retention_duration = "604800s"
   push_config {
-    push_endpoint = "${google_cloud_run_v2_service.worker.uri}/internal/maintenance"
+    push_endpoint = "${google_cloud_run_v2_service.worker[0].uri}/internal/maintenance"
     oidc_token {
       service_account_email = google_service_account.worker_invoker.email
-      audience              = google_cloud_run_v2_service.worker.uri
+      audience              = google_cloud_run_v2_service.worker[0].uri
     }
   }
   retry_policy {

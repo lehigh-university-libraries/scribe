@@ -1,6 +1,5 @@
 // Command vault-secrets sets or shows Scribe's application secrets in Vault
-// under scribe/<workspace>/. `make vault-secrets` supplies the Vault address
-// and tokens:
+// under scribe/<workspace>/. Supply the operator Vault address and tokens:
 //
 //	VAULT_ADDR=... VAULT_TOKEN=... VAULT_ADMIN_TOKEN=... go run ./cmd/vault-secrets -workspace prod update
 package main
@@ -65,7 +64,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	addr, token := os.Getenv("VAULT_ADDR"), os.Getenv("VAULT_TOKEN")
 	if addr == "" || token == "" {
-		return errors.New("VAULT_ADDR and VAULT_TOKEN are required; use make vault-secrets")
+		return errors.New("VAULT_ADDR and VAULT_TOKEN are required; see docs/operations/deployment.md")
 	}
 	client := vaultkv.New(addr, token, "secret", "")
 	if admin := os.Getenv("VAULT_ADMIN_TOKEN"); admin != "" {

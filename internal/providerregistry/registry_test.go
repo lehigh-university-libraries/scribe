@@ -426,3 +426,52 @@ func TestResolveSegmentorReturnsCanonicalRegisteredRouteID(t *testing.T) {
 		t.Fatalf("ResolveSegmentor() = (%#v, %q, %q)", descriptor, selection, model)
 	}
 }
+
+func TestEditorCharactersComeFromRegisteredModels(t *testing.T) {
+	registry := New(config.Config{})
+	medieval := registry.EditorCharacters("kraken", "catmus-medieval")
+	if !strings.Contains(strings.Join(medieval, ""), "ꝑ") {
+		t.Fatalf("missing medieval characters: %v", medieval)
+	}
+	if got := registry.EditorCharacters("kraken", "not-installed"); len(got) != 0 {
+		t.Fatalf("unknown model exposed capabilities: %v", got)
+	}
+	if got := registry.EditorCharacters("not-installed", "catmus-medieval"); len(got) != 0 {
+		t.Fatalf("unknown provider exposed capabilities: %v", got)
+	}
+}
+
+func TestMixedCloudAndOnpremModelAudiences(t *testing.T) {
+	cfg := config.Config{}
+	cfg.LLM.Ollama.Model = "local"
+	cfg.LLM.Ollama.Models = []string{"local", "cloud"}
+	cfg.LLM.Ollama.URL = "https://default.example"
+	cfg.LLM.Ollama.Audience = "https://default.example"
+	cfg.LLM.Ollama.ModelEndpoints = map[string]config.ModelEndpoint{
+		"local": {URL: "http://ollama:11434"},
+		"cloud": {URL: "https://cloud.example", Audience: "https://cloud.example"},
+	}
+	cfg.Segmentation.URL = "https://default.example"
+	cfg.Segmentation.Audience = "https://default.example"
+	cfg.Segmentation.Models = []string{"local", "cloud"}
+	cfg.Segmentation.ModelEndpoints = map[string]config.ModelEndpoint{
+		"local": {URL: "http://segmentor:8080"},
+		"cloud": {URL: "https://cloud.example", Audience: "https://cloud.example"},
+	}
+	registry := New(cfg)
+	for _, model := range []string{"local", "cloud"} {
+		got, err := registry.ProviderConfig("ollama", model, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := cfg.LLM.Ollama.ModelEndpoints[model]
+		if got.BaseURL != want.URL || got.Audience != want.Audience {
+			t.Fatalf("wrong Ollama route for %s", model)
+		}
+		endpoint := registry.segmentationEndpoint(model)
+		expected := cfg.Segmentation.ModelEndpoints[model]
+		if endpoint.URL != expected.URL || endpoint.Audience != expected.Audience {
+			t.Fatalf("wrong segmentation route for %s", model)
+		}
+	}
+}

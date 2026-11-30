@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/lehigh-university-libraries/scribe/internal/secretmanager"
 	"github.com/lehigh-university-libraries/scribe/internal/vaultkv"
@@ -64,9 +65,12 @@ func LoadSecrets(ctx context.Context, cfg Config) (Secrets, error) {
 			gemini = map[string]string{}
 		}
 	}
-	databasePassword, err := readDatabasePassword(ctx, client, cfg.Vault.Paths.Database)
-	if err != nil {
-		return Secrets{}, err
+	databasePassword := os.Getenv("DATABASE_PASSWORD")
+	if databasePassword == "" {
+		databasePassword, err = readDatabasePassword(ctx, client, cfg.Vault.Paths.Database)
+		if err != nil {
+			return Secrets{}, err
+		}
 	}
 
 	return Secrets{

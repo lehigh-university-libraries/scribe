@@ -1,8 +1,339 @@
 # Deployment
 
-Deploying Scribe is Terraform apply in the selected workspace. Terraform resolves
-API, frontend, Triplet, and OCR GAR tags to immutable digests. The deployment has
-no VM, Cloud Compose, Traefik, or cloud Vault dependency.
+The on-prem runtime uses Docker Compose for the frontend, API, database,
+polling workers, Triplet, and PDF converter. GCP retains authenticated OCR and
+GPU inference services. Secret Manager retains OAuth and provider credentials;
+application data and uploads live on the VM. Terraform still owns cloud
+resources and resolves image tags to immutable digests.
+
+## Cutover decisions
+
+Recorded 2026-11-30. The runtime and migration described here are implemented;
+operators must still prove an isolated restore before live cutover.
+
+| Decision | Status |
+| --- | --- |
+| One Compose runtime: `docker-compose.yaml` fully expresses production, and development adds only `docker-compose.override.yaml`. `make up` is the same command in both. | Implemented. |
+| Runtime scripts and Make targets contain no cloud tooling. Terraform targets (`make tf-dev`, `tf-prod`, `tf-preview`) remain for the Cloud Run inference services. | Implemented. |
+| Secret Manager remains the source of OAuth and provider credentials in dev and prod. Vault and `vault-init` are removed. | Implemented. |
+| The database is MySQL 8.4 in dev and prod, the same engine and major version as Cloud SQL. | Implemented. |
+| The database password is a locally generated file, not a Secret Manager value. | Implemented. |
+| Restored IIIF IDs are rewritten from the Cloud Run origin to `PUBLIC_BASE_URL` by a reviewed Go migration. | Implemented. |
+| The VM service-account key is rotated manually by an operator using the [key rotation](#rotate-the-vm-key) procedure. Scheduled rotation is deferred. | Manual procedure documented. |
+| Moving an inference model between Cloud Run and on-prem changes only its URL and audience. An empty audience means no authentication. | Implemented. |
+
+**One Compose runtime.** Production is the base `docker-compose.yaml` with no
+other file: no `COMPOSE_FILE` list, no profiles, no production overlay. The
+differences between environments are values in `.env` (public origin, image
+digests, Secret Manager project and workspace, model endpoints), never
+different files or commands. Development copies
+`docker-compose.override-example.yaml` to the ignored
+`docker-compose.override.yaml`, which Compose loads automatically, to add
+local builds, publish the frontend on port 80 in `direct` edge mode, and run a
+local segmentor. The VM never has an override file.
+
+**No cloud tooling in scripts or Make.** `make up` generates local secrets and
+runs `docker compose up`; it never calls `gcloud`, Vault, or Terraform.
+Cloud work belongs to Terraform and the GitHub deploy workflow. Workflows that
+need the OCR image matrix call `go run ./cmd/ocr-matrix` directly.
+
+**Secrets.** API and worker read OAuth and provider credentials from Secret
+Manager using `SECRET_MANAGER_PROJECT_ID`, `SECRET_MANAGER_PREFIX`,
+`SCRIBE_DEPLOYMENT_WORKSPACE`, and the service-account key at
+`secrets/GOOGLE_APPLICATION_CREDENTIALS`. Development uses the dev workspace
+and its `vm-scribe-dev` key; production uses the prod workspace and
+`vm-scribe`. Workspace provider keys keep their Secret Manager lifecycle.
+
+**Database password.** The database is local, so its password does not belong
+in GCP. `generate-secrets.sh` creates `secrets/mysql_password` and
+`secrets/mysql_root_password` like the other local tokens. The entrypoint
+reads `DATABASE_PASSWORD_FILE` into `DATABASE_PASSWORD`, following the
+existing `*_FILE` pattern in `docker-entrypoint.sh`. `config.LoadSecrets` uses
+that value when it is set and reads the secret backend's database path only
+when it is not. Triplet builds its DSN from the same password file in
+`scripts/triplet-entrypoint.sh`, so there is no separate DSN secret.
+
+**Database engine.** Cloud SQL runs MySQL 8.4 and the repository already proves
+migrations, tenancy, revisions, job claims, and backup/restore against pinned
+`mysql:8.4.8` (`make test-mysql`, `make backup-restore-smoke`). MariaDB has no
+supported migration path from MySQL 8.x: only a logical dump works, and the
+production dump uses `utf8mb4_0900_ai_ci` on 34 tables, a collation MariaDB
+only aliases. Using MySQL 8.4 makes the restore a same-version
+`mysqldump`/`mysql` round trip and keeps production on the engine its acceptance
+evidence covers. Development switches too, so dev and prod run the same
+engine; existing local MariaDB volumes are not migrated.
+
+**IIIF ID rewrite.** Canonical AnnotationPages and Triplet publications persist
+absolute IDs that embed the Cloud Run origin, which cutover deletes. A one-shot Go
+command, run once after restore and before the VM accepts writes, rewrites the
+`scribe` and `triplet` databases from an explicit `--from` origin to an
+explicit `--to` origin. It must:
+
+- match only the exact origin prefix, never a substring or a guessed host;
+- report the rows and resources it would change in a dry-run mode, and apply
+  them in one transaction per database;
+- be idempotent, so a second run changes nothing;
+- rebuild derived state (search, exports, metrics) instead of rewriting it;
+- ship with tests against MySQL 8.4, including a page whose text contains the
+  old origin and must not change.
+
+**Inference endpoint portability.** The application already treats each model
+endpoint as a URL plus an optional audience, mints Google ID tokens only when an
+audience is set, and accepts `http://` URLs without one. Compose must accept an
+empty audience, any validation must check "audience empty, or HTTPS on the
+same origin as the URL" rather than require `*.run.app`, and a model's own
+endpoint entry must be authoritative so an empty per-model audience does not
+inherit the default Cloud Run audience
+(`internal/providerregistry/registry.go`, the Ollama and segmentation
+fallbacks).
+
+## Prepare the VM runtime
+
+Use a Linux VM with Docker Engine and Compose 2.24.4 or newer, persistent
+storage, and outbound HTTPS to Google token, Secret Manager, and registered
+Cloud Run endpoints. The VM runtime identity does not need GCS, Cloud SQL,
+Pub/Sub, or Terraform permissions. Pull private release images with an
+operator/registry identity; the application key has no registry reader grant.
+Do not install operator gcloud ADC in containers.
+
+In the existing prod Terraform workspace, first prepare the identity while
+keeping the cloud application available:
+
+```bash
+export TF_VAR_onprem_enabled=true
+export TF_VAR_onprem_public_base_url=https://scribe.lehigh.edu
+export TF_VAR_cloud_application_enabled=true
+GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=plan
+GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=apply
+```
+
+This apply creates `vm-scribe`, its JSON service-account key, inference-service
+`roles/run.invoker` bindings, and deployment-scoped Secret Manager permissions.
+It also clears deletion protection on the two Cloud Run application services
+for the later cutover. It does not delete the existing database or uploads.
+The default flags preserve existing cloud deployments until explicitly changed.
+Dev uses its own `vm-scribe-dev` identity; previews cannot provision VM keys.
+
+The Lehigh production target is `vos.cc.lehigh.edu`, serving
+`https://scribe.lehigh.edu`. Use that canonical origin consistently for
+Terraform, the VM TLS proxy, DNS, and the OAuth callback.
+
+Cloud Run uses audience-bound ID tokens, not OAuth scopes on the key. The
+runtime already mints and caches these tokens through ADC using each registered
+URL/audience pair. See Google's [service authentication guidance](https://docs.cloud.google.com/run/docs/authenticating/service-to-service).
+The key is a sensitive Terraform output and is also present in Terraform
+state: restrict state access and never export it through GitHub logs, artifacts,
+or build arguments. See the [provider's key state warning](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_service_account_key).
+
+On a trusted operator checkout with access to this state, export the VM's
+`.env` and key (do not overwrite an existing deployment's `.env` or secrets):
+
+```bash
+umask 077
+mkdir -p secrets
+terraform -chdir=terraform output -json onprem_environment |
+  jq -r 'to_entries[] | "\(.key)=\(.value | @sh)"' > scribe.env
+terraform -chdir=terraform output -raw onprem_credentials > secrets/GOOGLE_APPLICATION_CREDENTIALS.export
+```
+
+Transfer `scribe.env` and the credential export securely to the VM checkout,
+keeping the credential export under the ignored `secrets/` directory. Install them
+as `.env` (mode 600) and `secrets/GOOGLE_APPLICATION_CREDENTIALS` (mode 640,
+group of the `secrets` directory), and start the runtime with the same command
+used in development:
+
+```bash
+set -eu
+test ! -e .env && test ! -e docker-compose.override.yaml
+test ! -e secrets/GOOGLE_APPLICATION_CREDENTIALS
+install -m 600 scribe.env .env
+mkdir -p secrets
+install -m 640 -g "$(stat -c %g secrets)" secrets/GOOGLE_APPLICATION_CREDENTIALS.export \
+  secrets/GOOGLE_APPLICATION_CREDENTIALS
+rm secrets/GOOGLE_APPLICATION_CREDENTIALS.export
+make up
+docker compose ps
+curl --fail http://127.0.0.1:8888/healthz
+```
+
+`make up` generates the local database passwords and application tokens,
+sets container-readable file permissions, and starts the base Compose file.
+API and worker receive the key as a read-only Compose secret at
+`/run/secrets/GOOGLE_APPLICATION_CREDENTIALS`; the environment variable points
+there. Frontend, database, Triplet, and PDF export never receive the key.
+
+No inference container runs on the VM. Workers poll the local database, uploads
+share a durable local volume, and Triplet stores publications in the local
+`triplet` database. Its finite schema migration must succeed before Triplet
+starts; API migrations complete before the worker starts. The database init SQL
+runs only for a fresh volume; when adopting an existing database, create
+`triplet` and grant the `scribe` user access using `conf/mysql/10-triplet.sql`
+first.
+
+## HTTPS edge and cutover
+
+Configure the VM's existing host TLS proxy to send requests to
+`127.0.0.1:8888`, preserve the canonical `Host`, replace `X-Forwarded-For`
+with exactly one validated client IP, and set `X-Forwarded-Proto: https`.
+Never append an untrusted incoming forwarding chain. Set timeouts for SSE and
+large uploads, and disable SSE buffering. The Compose port is loopback-only;
+no other service publishes a host port. The frontend's `proxy` mode enforces
+the HTTPS and single-client forwarding contract and canonical origin. The API
+trusts only the frontend service for forwarded headers. The runtime has no
+Traefik or Vault service.
+
+Register `PUBLIC_BASE_URL/auth/callback/google` on the OAuth client, then verify
+login, uploads, a real GPU transcription, correction/save/reload, publication,
+IIIF, PDF export, and worker recovery through the public HTTPS origin. A health
+response alone does not prove those cross-service operations.
+
+For existing data, stop admissions and drain cloud jobs before taking a final
+coordinated snapshot. Stop the old cloud runtime before allowing VM writes.
+Restore **both** `scribe` and `triplet` SQL databases and copy source objects
+under the GCS upload prefix into the VM uploads volume, preserving their
+immutable basenames and ownership (UID 10001). Restore existing pagination and
+Triplet tokens when continuity is required. Follow the
+[backup/restore procedure](backup-restore.md) and prove a restore on an isolated
+VM first. SQL and GCS copies are operator operations using a separate identity;
+the VM key cannot read cloud data. Changing a public origin does not rewrite
+persisted IIIF IDs by itself: after restore and before the VM accepts writes,
+dry-run and then apply the IIIF ID rewrite below, then verify
+canonical and published references through the public origin.
+
+After verification, disable cloud application compute and delivery:
+
+```bash
+export TF_VAR_cloud_application_enabled=false
+GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=plan
+GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=apply
+```
+
+The plan removes cloud frontend/API/worker containers, their migration and
+backend-readiness jobs, worker push subscriptions, and maintenance scheduler.
+It retains inference services and their deep readiness probe, Cloud SQL,
+GCS uploads/backups, secrets, and supporting cloud networking for recovery.
+Retiring retained data resources is a separate operation after the restore
+and retention window are accepted; do not destroy the Terraform workspace.
+Set protected GitHub environment variables `ONPREM_ENABLED=true`,
+`CLOUD_APPLICATION_ENABLED=false`, and `ONPREM_PUBLIC_BASE_URL` to the same
+values **before the next automatic production apply**. CI continues to build
+images and apply inference/IAM changes; VM image updates use the exported
+digests in `.env` and `make up`. There is no automatic VM SSH deploy.
+
+Back up the local SQL databases, uploads, and secrets off the VM; the retained
+cloud backups do not cover new VM writes. Monitor Compose health, local disk,
+database backups, worker queue depth, and logs. Google telemetry remains off by
+default for this identity. Roll back before VM writes by restoring the cloud
+flag and routing; after VM writes, quiesce and restore current VM data into the
+rollback target first. Never run two writable copies of the dataset.
+
+An organization policy forbidding key creation must be resolved before this
+deployment can start.
+
+## Rewrite restored IIIF origins
+
+Drain or cancel unfinished transcription jobs, then stop the serving processes.
+The migration refuses pending/running jobs or running attempts so a restored
+checkpoint cannot overwrite relocated identities. Keep frontend, API, worker,
+and Triplet stopped until both databases have been rewritten.
+
+Run these commands from the VM checkout after installing its production `.env`
+and VM key and restoring both databases. They use the release images and the
+private Compose network; neither a host Go installation nor a published MySQL
+port is needed. Generate missing local secret files, start only MySQL, and
+apply both current schemas with the packaged migration commands:
+
+```bash
+set -eu
+docker compose stop frontend api worker triplet
+bash generate-secrets.sh
+docker compose up -d --wait mysql
+docker compose run --rm --no-deps api /app/scribe-migrate
+docker compose run --rm --no-deps triplet-migrate
+```
+
+Back up both databases before applying. Set the old origin explicitly and make
+`NEW_PUBLIC_BASE_URL` match `PUBLIC_BASE_URL` in `.env`. The password comes from
+its local secret file and is passed through the environment, never as a literal
+in command arguments or shell history. Each dry-run uses the same transaction
+and projection rebuild as apply, then rolls it back:
+
+```bash
+export OLD_PUBLIC_BASE_URL=https://OLD-CLOUD-ORIGIN
+export NEW_PUBLIC_BASE_URL=https://scribe.lehigh.edu
+export DATABASE_DSN="scribe:$(cat secrets/mysql_password)@tcp(mysql:3306)/scribe?parseTime=true"
+docker compose run --rm --no-deps -e DATABASE_DSN api /app/scribe-rewrite-iiif-origin \
+  --database scribe --from "$OLD_PUBLIC_BASE_URL" --to "$NEW_PUBLIC_BASE_URL"
+# Review the reported table names and row keys before applying.
+docker compose run --rm --no-deps -e DATABASE_DSN api /app/scribe-rewrite-iiif-origin \
+  --database scribe --from "$OLD_PUBLIC_BASE_URL" --to "$NEW_PUBLIC_BASE_URL" --apply
+
+export DATABASE_DSN="scribe:$(cat secrets/mysql_password)@tcp(mysql:3306)/triplet?parseTime=true"
+docker compose run --rm --no-deps -e DATABASE_DSN api /app/scribe-rewrite-iiif-origin \
+  --database triplet --from "$OLD_PUBLIC_BASE_URL" --to "$NEW_PUBLIC_BASE_URL"
+# Review this database's dry-run too.
+docker compose run --rm --no-deps -e DATABASE_DSN api /app/scribe-rewrite-iiif-origin \
+  --database triplet --from "$OLD_PUBLIC_BASE_URL" --to "$NEW_PUBLIC_BASE_URL" --apply
+unset DATABASE_DSN
+```
+
+Each database commits independently; keep all writers stopped until both
+succeed. Failed updates roll back that database. After a connection failure,
+dry-run again to check whether the commit completed, then retry. A second
+successful run reports zero changes.
+
+The migration changes exact-origin reference properties and persisted URL
+columns, including canonical pages, public snapshots, pending mirrors, original
+pages, ground truth, source manifests, Triplet resources, and CloudEvents in
+`event_outbox`. Pending webhook deliveries retain their event IDs and read the
+relocated event bodies. Literal OCR text, labels, metadata, selectors, and
+unrelated hosts stay intact. Revisions remain unchanged during this offline
+identity relocation; search rows are rebuilt from canonical pages in the same
+Scribe transaction, preserving valid line reviews and recomputing quota
+accounting. Exports and correction metrics are derived at read time. Clear
+derived filesystem caches before `make up`; do not rewrite cached exports or
+telemetry. Verify public pages, original image reads, publications, and pending
+webhook delivery through the new origin before reopening admissions.
+
+## Rotate the VM key
+
+Rotation is a manual operator procedure; nothing rotates the key on a schedule.
+Rotate after suspected exposure, when someone with state access leaves, and on
+your own review cadence. Replacing the key deletes the old one in the same
+apply, so the VM's API and worker lose Secret Manager and inference access
+until the new key is installed. Do it in a maintenance window, in one sitting.
+
+On a trusted operator checkout with access to production state:
+
+```bash
+GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=apply \
+  ARGS='-replace=google_service_account_key.onprem[0]'
+umask 077
+mkdir -p secrets
+terraform -chdir=terraform output -raw onprem_credentials > secrets/GOOGLE_APPLICATION_CREDENTIALS.new
+```
+
+Review the plan before confirming: it must replace only
+`google_service_account_key.onprem[0]`. Transfer the file securely into the VM's ignored `secrets/` directory,
+then on the VM:
+
+```bash
+install -m 640 -g "$(stat -c %g secrets)" secrets/GOOGLE_APPLICATION_CREDENTIALS.new \
+  secrets/GOOGLE_APPLICATION_CREDENTIALS
+rm secrets/GOOGLE_APPLICATION_CREDENTIALS.new
+docker compose up -d --force-recreate api worker
+```
+
+The key must be readable by the `secrets` directory group, which the API and
+worker containers join. Compose does not recreate containers when only a secret
+file changes, and a restart keeps the old file mount, so force-recreate API and
+worker. Confirm by running a real transcription through the public origin, then
+delete the operator copy of the key file.
+
+## Existing cloud-only runtime
+
+The following procedures describe the retained cloud-only deployment and the
+cloud resources used during cutover.
 
 The OCR wrappers use the repository's `terraform/modules/cloud-run-service`
 module with Google providers v8. It vendors the MIT-licensed
@@ -24,18 +355,23 @@ with gcloud and keyless Application Default Credentials, then copy its four
 application credential maps:
 
 ```bash
-GCLOUD_PROJECT=your-project make secret-manager-secrets WORKSPACE=dev
-GCLOUD_PROJECT=your-project make secret-manager-secrets WORKSPACE=prod
+go run ./cmd/secret-manager-secrets -project your-project -workspace dev
+go run ./cmd/secret-manager-secrets -project your-project -workspace prod
 ```
 
-The command discovers the corresponding Vault service, uses the same operator
-login as make vault-secrets, and writes google_oauth, openai, gemini, and
+Set `VAULT_ADDR`, `VAULT_TOKEN`, and, for an authenticated cloud Vault,
+`VAULT_ADMIN_TOKEN` using a separate operator identity. The command writes google_oauth, openai, gemini, and
 database/app to deterministic deployment-scoped Secret Manager names. It verifies
 every map after writing, preserves opaque values, and prints only the logical
 secret names. An unchanged value does not create another version. Missing
 optional provider credentials become empty maps; missing OAuth or database
 credentials fail. VAULT_ADDR, VAULT_TOKEN, and VAULT_ADMIN_TOKEN may be supplied
 explicitly for a locally accessible Vault.
+
+The two Go operator commands are retained only for the bootstrap copy and
+credential maintenance: there is no evidence here that every deployment has
+completed the copy. Neither command participates in Compose startup. Retire
+them after operators verify the copy in every retained cloud workspace.
 
 Terraform adopts these exact bootstrap secrets with declarative imports. The
 copied database password initializes the new Cloud SQL user. The schema jobs initialize fresh databases.

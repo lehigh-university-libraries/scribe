@@ -25,15 +25,15 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-if port_output="$(cd "$PROJECT_ROOT" && docker compose port mariadb 3306 2>/dev/null)"; then
+if port_output="$(cd "$PROJECT_ROOT" && docker compose port mysql 3306 2>/dev/null)"; then
   :
 else
   port_output=""
 fi
 if [[ -z "$port_output" ]]; then
-  echo "Error: MariaDB is not published to the host." >&2
+  echo "Error: MySQL is not published to the host." >&2
   echo "" >&2
-  echo "Add a port mapping for the mariadb service, for example:" >&2
+  echo "Add a port mapping for the mysql service, for example:" >&2
   echo "  ports:" >&2
   echo "    - \"3306:3306\"" >&2
   echo "" >&2
@@ -43,15 +43,15 @@ fi
 
 host_port="${port_output##*:}"
 if [[ "$host_port" != "3306" ]]; then
-  echo "Error: MariaDB is published on host port ${host_port}, not 3306." >&2
+  echo "Error: MySQL is published on host port ${host_port}, not 3306." >&2
   echo "" >&2
-  echo "This target expects an explicit \`3306:3306\` mapping for the mariadb service." >&2
+  echo "This target expects an explicit \`3306:3306\` mapping for the mysql service." >&2
   exit 1
 fi
 
 db_host="127.0.0.1"
-db_name="${MARIADB_DATABASE:-scribe}"
-db_user="${MARIADB_USER:-scribe}"
-db_password="${MARIADB_PASSWORD:-scribe}"
+db_name="${MYSQL_DATABASE:-scribe}"
+db_user="${MYSQL_USER:-scribe}"
+db_password="${MYSQL_PASSWORD:-scribe}"
 
 open "mysql://${db_user}:${db_password}@${db_host}:${host_port}/${db_name}" -a "$SEQUEL_ACE_PATH"

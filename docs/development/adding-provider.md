@@ -3,7 +3,7 @@
 Provider installation is server-owned. A context may select only a provider
 and model returned by `ContextService.GetModelCatalog`; it cannot provide a
 network endpoint, Cloud Run audience, or credential. Those values come from
-trusted runtime configuration, and credentials are resolved from Secret Manager in the cloud or Vault locally for the
+trusted runtime configuration, and credentials are resolved from Secret Manager in every environment for the
 authenticated user or workspace.
 
 If the transport, credential schema, and endpoint policy already exist, follow

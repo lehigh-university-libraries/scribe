@@ -23,6 +23,13 @@ network_ip_cidr_range = "10.42.0.0/24"
 cloud_sql_tier = "db-custom-1-3840"
 worker_max_instances = 3
 
+# Production VM: vos.cc.lehigh.edu. Enable preparation first; disable the cloud
+# application only after the VM restore and HTTPS checks pass. Keep these
+# unset for cloud-only or preview deployments.
+# onprem_enabled = true
+# onprem_public_base_url = "https://scribe.lehigh.edu"
+# cloud_application_enabled = true
+
 # Runtime admission defaults come from ../config.yaml. Omit them here so a
 # copied tfvars file follows reviewed application-default changes. An operator
 # may set a bounded variable explicitly only when the deployment needs an

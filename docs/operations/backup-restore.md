@@ -1,5 +1,14 @@
 # Backup and restore
 
+For the on-prem Compose deployment, back up the local MySQL 8.4 `scribe` and
+`triplet` databases, the uploads volume, `.env`, and the protected secret files together
+to storage outside the VM. Caches are disposable. Stop writers for a coordinated
+snapshot, record the image digests and canonical public origin, and test a
+restore into isolated volumes before accepting the backup. Retained GCP
+snapshots cover the former cloud runtime only; they do not protect new VM
+writes. Do not use `docker compose down --volumes` against production.
+See [deployment](deployment.md) for the staged cloud-to-VM cutover.
+
 Durable cloud state consists of the scribe and triplet Cloud SQL databases,
 versioned GCS source uploads, Secret Manager credentials, and Terraform state.
 Triplet's Presentation store is SQL-backed; its container cache is disposable.

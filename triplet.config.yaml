@@ -32,7 +32,7 @@ iiif:
   presentation:
     enabled: true
     prefix: /presentation/v3
-    root: /var/lib/triplet/presentation
+    dsn: "${TRIPLET_DATABASE_DSN}"
     write_enabled: true
     write_token: "${TRIPLET_PRESENTATION_WRITE_TOKEN}"
 

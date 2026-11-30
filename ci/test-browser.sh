@@ -35,28 +35,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
-db_user="${MARIADB_USER:-scribe}"
-db_name="${MARIADB_DATABASE:-scribe}"
-mariadb_id="${SCRIBE_BROWSER_MARIADB_CONTAINER_ID:-}"
-if [ -z "${mariadb_id}" ]; then
-  mariadb_id="$(cd "${ROOT_DIR}" && docker compose ps -q mariadb 2>/dev/null | head -1)"
+db_user="${MYSQL_USER:-scribe}"
+db_name="${MYSQL_DATABASE:-scribe}"
+mysql_id="${SCRIBE_BROWSER_MYSQL_CONTAINER_ID:-}"
+if [ -z "${mysql_id}" ]; then
+  mysql_id="$(cd "${ROOT_DIR}" && docker compose ps -q mysql 2>/dev/null | head -1)"
 fi
-if [ -n "${mariadb_id}" ]; then
-  network="$(docker inspect "${mariadb_id}" \
+if [ -n "${mysql_id}" ]; then
+  network="$(docker inspect "${mysql_id}" \
     --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' \
     | awk '{print $1}')"
   if [ -z "${network}" ]; then
-    echo "Error: could not resolve the MariaDB container network." >&2
+    echo "Error: could not resolve the MySQL container network." >&2
     exit 1
   fi
-  db_password="scribe"
-  if [ -f "${ROOT_DIR}/secrets/mariadb_password" ]; then
-    db_password="$(tr -d '\n' < "${ROOT_DIR}/secrets/mariadb_password")"
+  db_password="${SCRIBE_TEST_DB_PASSWORD:-scribe}"
+  if [ -z "${SCRIBE_TEST_DB_PASSWORD:-}" ] && [ -f "${ROOT_DIR}/secrets/mysql_password" ]; then
+    db_password="$(tr -d '\n' < "${ROOT_DIR}/secrets/mysql_password")"
   fi
-  # Always bind the fixture to the MariaDB container resolved above. Inheriting
+  # Always bind the fixture to the MySQL container resolved above. Inheriting
   # an ambient TEST_DSN could make this destructive acceptance fixture mutate a
   # developer's unrelated database while the rest of make ci uses Compose.
-  test_dsn="${db_user}:${db_password}@tcp(mariadb:3306)/${db_name}?parseTime=true"
+  test_dsn="${db_user}:${db_password}@tcp(mysql:3306)/${db_name}?parseTime=true"
   network_args=(--network "${network}")
   browser_env=(
     -e SCRIBE_DEV_BACKEND_ORIGIN=http://scribe-browser-backend:8080
@@ -117,10 +117,10 @@ if [ -n "${mariadb_id}" ]; then
   fi
   browser_env+=(-e "VITE_SCRIBE_BROWSER_ITEM_IMAGE_ID=${fixture_item_image_id}")
 elif [ "${SCRIBE_REQUIRE_BROWSER_BACKEND:-false}" = "true" ]; then
-  echo "Error: the required MariaDB-backed browser fixture is unavailable." >&2
+  echo "Error: the required MySQL-backed browser fixture is unavailable." >&2
   exit 1
 else
-  echo "MariaDB is not running; using the in-browser persistence fixture."
+  echo "MySQL is not running; using the in-browser persistence fixture."
 fi
 
 run_tests="

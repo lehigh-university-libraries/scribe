@@ -40,7 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 	if os.Getenv("VAULT_ADDR") == "" || os.Getenv("VAULT_TOKEN") == "" {
-		fmt.Fprintln(os.Stderr, "VAULT_ADDR and VAULT_TOKEN are required; use make secret-manager-secrets")
+		fmt.Fprintln(os.Stderr, "VAULT_ADDR and VAULT_TOKEN are required; see docs/operations/deployment.md")
 		os.Exit(2)
 	}
 	source := vaultkv.New(os.Getenv("VAULT_ADDR"), os.Getenv("VAULT_TOKEN"), "secret", "")

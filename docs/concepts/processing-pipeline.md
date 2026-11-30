@@ -1,5 +1,12 @@
 # Processing pipeline
 
+In the on-prem deployment, ingest and job coordination run in the VM's API
+and database-polling worker containers. Only inference requests cross to the
+registered authenticated Cloud Run OCR/GPU services. Local SQL, uploads, and
+Triplet remain the durable application state; changing deployment topology
+does not change revision fences, leases, or provider endpoint ownership. See
+[deployment](../operations/deployment.md) for the Compose and IAM setup.
+
 An ingest request creates an item and one or more item images. Each image moves
 through explicit, observable stages:
 

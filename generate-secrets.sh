@@ -14,8 +14,6 @@ readonly LENGTH=32
 readonly EXTERNALLY_MANAGED_SECRETS='(^|/)GOOGLE_APPLICATION_CREDENTIALS$'
 readonly REGENERATABLE_LOCAL_TOKENS='(^|/)(page_token_signing_key|triplet_presentation_write_token|triplet_source_read_token)$'
 readonly EXTERNALLY_MANAGED_SECRET_PLACEHOLDER='{}'
-readonly DEFAULT_VAULT_KV_MOUNT='secret'
-readonly DEFAULT_VAULT_SECRET_PREFIX='scribe/dev'
 readonly REPAIR_LOCAL_TOKENS="${SCRIBE_REPAIR_LOCAL_TOKENS:-false}"
 
 case "$REPAIR_LOCAL_TOKENS" in
@@ -35,13 +33,6 @@ trace_app_init_stage() {
       secrets-compose-list-start | \
       secrets-compose-list-ready | \
       secrets-files-ready | \
-      secrets-vault-config-start | \
-      secrets-vault-config-ready | \
-      secrets-vault-settings-ready | \
-      secrets-vault-run-start | \
-      secrets-vault-run-failed | \
-      secrets-vault-run-complete | \
-      secrets-vault-sync-complete | \
       secrets-permissions-start | \
       secrets-permissions-complete)
       printf 'SCRIBE_APP_INIT_TRACE_V1 stage=%s\n' "$1" || :
@@ -313,49 +304,6 @@ ensure_local_token_generation() {
   fi
 }
 
-sync_database_secrets_from_vault() {
-  local compose_config vault_addr vault_role vault_kv_mount vault_secret_prefix vault_database_app_path host_uid host_gid vault_run_status
-
-  # Compose excludes profiled services from `config` unless the profile is
-  # selected. Include the init profile so the Vault endpoint and workspace path
-  # are read from the same vault-init service that will perform the sync.
-  trace_app_init_stage secrets-vault-config-start
-  compose_config="$(docker compose -f "${PROGDIR}/docker-compose.yaml" --profile init config --format json)"
-  trace_app_init_stage secrets-vault-config-ready
-  vault_addr="$(jq -r '.services["vault-init"].environment.VAULT_ADDRESS // ""' <<<"${compose_config}")"
-  vault_addr="${vault_addr#"${vault_addr%%[![:space:]]*}"}"
-  vault_addr="${vault_addr%"${vault_addr##*[![:space:]]}"}"
-  if [ -z "$vault_addr" ]; then
-    return 0
-  fi
-
-  vault_role="$(jq -r '.services["vault-init"].environment.VAULT_GCP_AUTH_ROLE // "scribe-app"' <<<"${compose_config}")"
-  vault_kv_mount="$(jq -r --arg fallback "$DEFAULT_VAULT_KV_MOUNT" '.services["vault-init"].environment.VAULT_KV_MOUNT // $fallback' <<<"${compose_config}")"
-  vault_secret_prefix="$(jq -r --arg fallback "$DEFAULT_VAULT_SECRET_PREFIX" '.services["vault-init"].environment.VAULT_SECRET_PREFIX // $fallback' <<<"${compose_config}")"
-  vault_database_app_path="$(jq -r --arg fallback "${vault_secret_prefix}/database/app" '.services["vault-init"].environment.VAULT_DATABASE_APP_PATH // $fallback' <<<"${compose_config}")"
-  trace_app_init_stage secrets-vault-settings-ready
-
-  echo "Syncing MariaDB Docker secret files from Vault..." >&2
-  host_uid="$(id -u)"
-  host_gid="$(id -g)"
-  trace_app_init_stage secrets-vault-run-start
-  if VAULT_ADDRESS="$vault_addr" \
-    VAULT_GCP_AUTH_ROLE="$vault_role" \
-    VAULT_KV_MOUNT="$vault_kv_mount" \
-    VAULT_SECRET_PREFIX="$vault_secret_prefix" \
-    VAULT_DATABASE_APP_PATH="$vault_database_app_path" \
-    HOST_UID="$host_uid" \
-    HOST_GID="$host_gid" \
-      docker compose -f "${PROGDIR}/docker-compose.yaml" --profile init run --rm -T vault-init; then
-    :
-  else
-    vault_run_status=$?
-    trace_app_init_stage secrets-vault-run-failed
-    return "$vault_run_status"
-  fi
-  trace_app_init_stage secrets-vault-run-complete
-}
-
 declare compose_secret_files existing_token_consumers secret_size
 declare -a SECRETS=()
 declare -a LOCALLY_MANAGED_SECRETS=()
@@ -427,8 +375,7 @@ for secret in "${SECRETS[@]}"; do
       exit 1
     }
     require_linux_in_place_token_repair "$secret" || exit 1
-    # The cloud-compose lifecycle lock serializes this application-owned
-    # repair. Change a nonsecret Compose label before touching the token so the
+    # The Compose lifecycle performs this application-owned repair. Change a nonsecret Compose label before touching the token so the
     # next ordinary `docker compose up` must recreate every file-to-environment
     # consumer, even if this lifecycle is interrupted and later retried.
     ensure_local_token_generation
@@ -460,8 +407,6 @@ for secret in "${SECRETS[@]}"; do
 done
 trace_app_init_stage secrets-files-ready
 
-sync_database_secrets_from_vault
-trace_app_init_stage secrets-vault-sync-complete
 trace_app_init_stage secrets-permissions-start
 normalize_secret_permissions
 trace_app_init_stage secrets-permissions-complete

@@ -155,3 +155,17 @@ func TestLoadSecretsPreviewModeRequiresOnlyItsDatabaseBootstrap(t *testing.T) {
 		t.Fatalf("preview secrets = %+v", secrets)
 	}
 }
+
+func TestLoadSecretsLocalDatabasePasswordSkipsBackendRead(t *testing.T) {
+	t.Setenv("DATABASE_PASSWORD", "local-password")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("local password caused a backend read")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	cfg := Config{Auth: AuthConfig{PreviewAnonymous: true}, Vault: VaultConfig{Address: server.URL, Token: "test-token", KVMount: "secret"}}
+	secrets, err := LoadSecrets(context.Background(), cfg)
+	if err != nil || secrets.DatabasePassword != "local-password" {
+		t.Fatalf("local database password not used: %v", err)
+	}
+}

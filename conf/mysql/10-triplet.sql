@@ -1,0 +1,2 @@
+CREATE DATABASE IF NOT EXISTS triplet;
+GRANT ALL PRIVILEGES ON triplet.* TO 'scribe'@'%';

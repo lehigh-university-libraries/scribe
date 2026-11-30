@@ -11,7 +11,7 @@ ARG SCRIBE_TEST_RUNNER_FINGERPRINT
 WORKDIR /app
 RUN apk add --no-cache \
     build-base=0.5-r4 \
-    libxml2-utils=2.13.9-r2
+    libxml2-utils=2.13.9-r5
 LABEL org.libops.scribe.test-runner-fingerprint=${SCRIBE_TEST_RUNNER_FINGERPRINT}
 
 FROM go-base AS builder
@@ -28,6 +28,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     CGO_ENABLED=0 GOOS=linux go build -tags remoteocr -o /out/scribe-api ./cmd/api \
     && CGO_ENABLED=0 GOOS=linux go build -tags remoteocr -o /out/scribe-worker ./cmd/worker \
     && CGO_ENABLED=0 GOOS=linux go build -tags remoteocr -o /out/scribe-migrate ./cmd/migrate \
+    && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-rewrite-iiif-origin ./cmd/rewrite-iiif-origin \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-cloudsql ./cmd/cloudsql \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-readiness ./cmd/readiness \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-pdf-export ./cmd/pdf-export
@@ -38,9 +39,9 @@ RUN apk add --no-cache \
     ca-certificates=20261020-r0 \
     curl=8.23.0-r0 \
     jq=1.8.2-r0 \
-    openssl=3.5.9-r0 \
-    python3=3.14.10-r1 \
-    py3-pip=26.1.2-r0 \
+    openssl=3.5.9-r1 \
+    python3=3.14.10-r2 \
+    py3-pip=26.1.2-r1 \
     poppler-utils=25.12.0-r1
 COPY config/pdf/requirements.txt /app/pdf-requirements.txt
 RUN python3 -m venv /opt/pdf \
@@ -49,6 +50,7 @@ RUN adduser -D -u 10001 appuser
 COPY --from=builder /out/scribe-api /app/scribe-api
 COPY --from=builder /out/scribe-worker /app/scribe-worker
 COPY --from=builder /out/scribe-migrate /app/scribe-migrate
+COPY --from=builder /out/scribe-rewrite-iiif-origin /app/scribe-rewrite-iiif-origin
 COPY --from=builder /out/scribe-cloudsql /app/scribe-cloudsql
 COPY --from=builder /out/scribe-readiness /app/scribe-readiness
 COPY --from=cloudsql /cloud-sql-proxy /cloud-sql-proxy
@@ -56,11 +58,7 @@ COPY --from=builder /out/scribe-pdf-export /app/scribe-pdf-export
 COPY --from=scyllaridae /app/scyllaridae /app/scyllaridae
 COPY config/pdf/scyllaridae.yml /app/scyllaridae.yml
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
-COPY scripts/vault-init.sh /usr/local/bin/vault-init.sh
-COPY scripts/vault-retry.sh /usr/local/lib/scribe/vault-retry.sh
 RUN chmod 755 /app/docker-entrypoint.sh \
-    /usr/local/bin/vault-init.sh \
-    /usr/local/lib/scribe/vault-retry.sh \
     && mkdir -p /app/uploads /app/cache \
     && chown -R appuser:appuser /app
 COPY config.yaml /etc/scribe/config.yaml

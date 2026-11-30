@@ -13,7 +13,8 @@ if [[ ! "${CI_COMPOSE_PROJECT}" =~ ^scribe-ci-[a-z0-9-]+$ ]]; then
 fi
 
 export COMPOSE_PROJECT_NAME="${CI_COMPOSE_PROJECT}"
-export COMPOSE_FILE="${ROOT_DIR}/docker-compose.yaml"
+export COMPOSE_FILE="${ROOT_DIR}/ci/mysql-compose.yaml"
+export SCRIBE_TEST_DB_PASSWORD=mysql-contract-password
 cd "${ROOT_DIR}"
 
 run_make() {
@@ -34,7 +35,7 @@ trap cleanup_database EXIT
 
 start_database() {
   DATABASE_STARTED=true
-  run_make up-db
+  docker compose up -d --wait --wait-timeout 180 mysql
 }
 
 run_contracts_group() {

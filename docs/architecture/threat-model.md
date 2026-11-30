@@ -6,6 +6,15 @@ external IIIF resources, model providers, and GitHub deployment workflows.
 Revisit it whenever a feature moves data or authority across one of those
 boundaries.
 
+The on-prem topology also includes the VM's host TLS proxy, local MySQL and
+upload volumes, and the dedicated VM service-account key. VM administrators and
+Terraform state readers can access that key. Store it only as a restricted
+host file mounted into API/worker; rotate it through Terraform and never pass
+it to frontend, PDF, database, or inference containers. Its grants cover
+registered inference invocation and deployment-scoped secrets, excluding GCS,
+Cloud SQL, Pub/Sub, and service-account administration. The application key
+cannot perform the operator's cloud-data restore.
+
 ## Assets and actors
 
 Protected assets are workspace membership, canonical AnnotationPages and their
@@ -27,6 +36,7 @@ credential or content.
 | Boundary | Principal threats | Enforced controls |
 | --- | --- | --- |
 | Browser or external editor → API | IDOR, CSRF, credential theft, oversized or compressed requests | Route-level policy, workspace/resource lookup, secure same-site session cookies, fail-closed origin checks, scoped API keys/JWTs, per-procedure uncompressed body limits, rate and concurrent-read admission |
+| Host TLS proxy → VM frontend → API | Spoofed forwarding identity, exposed internal services | Host-loopback frontend port, proxy-owned single-client forwarding headers, HTTPS/canonical-origin validation, exact frontend-service trust at the API, no other published Compose ports |
 | Workspace → workspace | Shared Canvas/provider identifiers becoming tenant keys; cross-tenant jobs, exports, search, metrics, or publication | Scribe-owned workspace/item-image identity, transactionally validated application ownership, tenant-scoped queries and cursors, canonical repository acceptance tests |
 | Untrusted document → parser/model | SSRF, decompression/XML/JSON amplification, hostile geometry, excessive fan-out or paid work | Bounded fetches with special-network denial and redirect checks, manifest/hOCR/page byte and structure limits, decoded-pixel and coordinate validation, annotation/Canvas caps, storage quotas, hierarchical processing admission |
 | API/worker → provider or helper | Endpoint substitution, credential forwarding, response/log disclosure, retry storms | Administrator-registered exact origins and audiences, fixed vendor adapters, redirect denial, tenant-validated Secret Manager credentials, response/deadline/retry limits, categorical redacted errors and metadata-only audits |

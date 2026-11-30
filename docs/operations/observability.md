@@ -1,5 +1,13 @@
 # Observability
 
+For on-prem Compose, check `docker compose ps`, container readiness and restart
+counts, worker queue age, database backups, and VM disk capacity. Use
+`docker compose logs --tail 100 api worker` for application diagnostics.
+The VM identity intentionally has no Cloud Monitoring/Trace writer grants;
+Google telemetry is disabled by default. Cloud Run inference logs and its deep
+readiness probe remain in GCP. Cloud application/queue alerts are removed when
+`cloud_application_enabled=false`; they do not monitor the local database queue.
+
 Structured logs use stable fields including operation, request or session ID,
 workspace, provider, model, job ID, attempt, status, and latency. Never log
 prompts, transcription previews, API keys, OAuth tokens, identity-token URLs,

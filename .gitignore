@@ -19,3 +19,8 @@ docker-compose.override.yaml
 .bin
 .tools
 site
+
+# Operator database exports and local crash dumps.
+/*.sql
+/core
+/core.*

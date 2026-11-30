@@ -25,7 +25,7 @@ cors:
 
 database:
   dsn_template: "{{.User}}:{{.Password}}@tcp({{.Host}}:{{.Port}})/{{.Name}}?parseTime=true"
-  host: "${DATABASE_HOST:-mariadb}"
+  host: "${DATABASE_HOST:-mysql}"
   port: 3306
   name: "${DATABASE_NAME:-scribe}"
   user: "${DATABASE_USER:-scribe}"

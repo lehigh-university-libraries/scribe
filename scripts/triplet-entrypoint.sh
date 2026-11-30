@@ -15,4 +15,18 @@ if [ "${#TRIPLET_PRESENTATION_WRITE_TOKEN}" -lt 32 ]; then
 fi
 export TRIPLET_PRESENTATION_WRITE_TOKEN
 
+if [ -n "${DATABASE_PASSWORD_FILE:-}" ]; then
+  if [ ! -r "$DATABASE_PASSWORD_FILE" ]; then
+    echo "Database password file is not readable." >&2
+    exit 1
+  fi
+  password="$(cat "$DATABASE_PASSWORD_FILE")"
+  if [ -z "$password" ]; then
+    echo "Database password file is empty." >&2
+    exit 1
+  fi
+  TRIPLET_DATABASE_DSN="scribe:${password}@tcp(mysql:3306)/triplet?parseTime=true"
+  export TRIPLET_DATABASE_DSN
+fi
+
 exec /usr/local/bin/triplet "$@"

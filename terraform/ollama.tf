@@ -28,10 +28,10 @@ locals {
     )
   }
 
-  ollama_invoker_gsas = [
+  ollama_invoker_gsas = concat([
     local.scribe_worker_gsa_email,
     local.scribe_app_gsa_email,
-  ]
+  ], local.onprem_invoker_emails)
 
   ollama_service_iam_bindings = local.shared_ollama_services_enabled ? {
     for triple in setproduct(
@@ -50,10 +50,10 @@ locals {
   # their runtime identities to those shared prod services. Do not append the
   # dev external OCR identity here: that would turn a dev credential into a
   # production-service invoker and violate its workspace boundary.
-  ollama_preview_invoker_gsas = local.ollama_preview_iam_enabled ? [
+  ollama_preview_invoker_gsas = local.ollama_preview_iam_enabled ? concat([
     local.scribe_worker_gsa_email,
     local.scribe_app_gsa_email,
-  ] : []
+  ], local.onprem_invoker_emails) : []
 
   ollama_preview_iam_bindings = {
     for triple in setproduct(
@@ -127,6 +127,7 @@ resource "google_cloud_run_v2_service_iam_member" "ollama_invoker" {
     module.ollama_services,
     google_service_account.app,
     google_service_account.worker,
+    google_service_account.onprem,
   ]
 }
 
@@ -142,6 +143,7 @@ resource "google_cloud_run_v2_service_iam_member" "ollama_preview_invoker" {
   depends_on = [
     google_service_account.app,
     google_service_account.worker,
+    google_service_account.onprem,
   ]
 }
 

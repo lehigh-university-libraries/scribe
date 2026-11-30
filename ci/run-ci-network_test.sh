@@ -16,7 +16,7 @@ cat >"$TEST_DIR/bin/docker" <<'EOF'
 set -euo pipefail
 
 printf '%s\t%s\n' "${COMPOSE_PROJECT_NAME:-}" "$*" >>"$FAKE_DOCKER_LOG"
-if [ "$1" = "compose" ] && [ "$2" = "down" ]; then
+if [ "$1" = "compose" ] && { [ "$2" = "down" ] || [ "$2" = "up" ]; }; then
   exit 0
 fi
 echo "unexpected fake Docker invocation: $*" >&2
@@ -51,10 +51,16 @@ if grep -F $'\tnetwork create ' "$FAKE_DOCKER_LOG" >/dev/null; then
   exit 1
 fi
 
-up_db_row="$(awk -F '\t' '$1 == "up-db" { print; exit }' "$FAKE_MAKE_LOG")"
-expected_up_db="$(printf 'up-db\tscribe-ci-network-contract\t%s/docker-compose.yaml\t\t' "$ROOT_DIR")"
-[ "$up_db_row" = "$expected_up_db" ] || {
-  echo "run-ci leaked a fixed network tuple into Compose: $up_db_row" >&2
+up_count="$(awk -F '\t' '$1 == "scribe-ci-network-contract" && $2 ~ /^compose up / { count++ } END { print count + 0 }' "$FAKE_DOCKER_LOG")"
+[ "$up_count" -eq 1 ] || {
+  echo "run-ci must start exactly one isolated MySQL fixture" >&2
+  exit 1
+}
+
+awk -F '\t' -v expected="$ROOT_DIR/ci/mysql-compose.yaml" '
+  $3 != expected || $4 != "" || $5 != "" { exit 1 }
+' "$FAKE_MAKE_LOG" || {
+  echo "run-ci must use the isolated MySQL fixture without a fixed network tuple" >&2
   exit 1
 }
 

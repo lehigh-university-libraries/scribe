@@ -1,10 +1,10 @@
 # Operations
 
-Cloud Run hosts Scribe's application and worker. Cloud SQL for MySQL, GCS,
-and Secret Manager own durable state. Production Cloud SQL uses regional HA;
-there is no VM, Cloud Compose, Traefik, or cloud Vault service. Availability
-settings alone do not establish a coordinated recovery objective; isolated
-restore evidence remains required.
+The on-prem Compose deployment hosts the frontend, API, database, workers,
+uploads, Triplet, and PDF conversion on the VM. GCP retains OCR/GPU inference
+and Secret Manager. The existing Cloud Run/Cloud SQL runtime remains available
+during a staged cutover. Availability settings alone do not establish a
+coordinated recovery objective; isolated restore evidence remains required.
 
 Before deployment:
 

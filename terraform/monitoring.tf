@@ -6,7 +6,7 @@ locals {
 }
 
 resource "google_monitoring_alert_policy" "transcription_queue_age" {
-  count = local.is_prod_workspace ? 1 : 0
+  count = local.is_prod_workspace && var.cloud_application_enabled ? 1 : 0
 
   display_name          = "${local.name} ${local.workspace_slug} transcription queue is stalled"
   combiner              = "OR"
@@ -20,7 +20,7 @@ resource "google_monitoring_alert_policy" "transcription_queue_age" {
   conditions {
     display_name = "Oldest transcription message exceeds 15 minutes"
     condition_threshold {
-      filter          = "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"${google_pubsub_subscription.transcription_workers.name}\" AND metric.type = \"pubsub.googleapis.com/subscription/oldest_unacked_message_age\""
+      filter          = "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"${google_pubsub_subscription.transcription_workers[0].name}\" AND metric.type = \"pubsub.googleapis.com/subscription/oldest_unacked_message_age\""
       comparison      = "COMPARISON_GT"
       threshold_value = 900
       duration        = "300s"
@@ -34,7 +34,7 @@ resource "google_monitoring_alert_policy" "transcription_queue_age" {
 
 
 resource "google_monitoring_alert_policy" "frontend_server_errors" {
-  count = local.is_prod_workspace ? 1 : 0
+  count = local.is_prod_workspace && var.cloud_application_enabled ? 1 : 0
 
   display_name          = "${local.name} ${local.workspace_slug} frontend ingress 5xx responses"
   combiner              = "OR"

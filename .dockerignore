@@ -25,3 +25,7 @@ mirador-scribe/dist
 uploads/*
 cache/*
 terraform/*
+
+# Operator SQL backups and crash dumps never enter release build contexts.
+/*.sql
+/core

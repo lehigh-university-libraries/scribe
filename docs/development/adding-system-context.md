@@ -2,7 +2,7 @@
 
 System contexts are read-only presets visible in every workspace. They are
 declared in `internal/app/contexts.go`, validated against the installed model
-registry before startup, and convergently seeded into MariaDB by
+registry before startup, and convergently seeded into MySQL by
 `EnsureSystemContexts`.
 
 Use a system context only for a broadly useful, operator-supported recipe.

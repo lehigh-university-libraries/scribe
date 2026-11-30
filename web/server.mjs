@@ -76,8 +76,8 @@ if (frontendRequestBudgetMs >= frontendPlatformRequestBoundaryMs) {
   );
 }
 const edgeMode = (process.env.SCRIBE_FRONTEND_EDGE_MODE || "direct").trim();
-if (!["direct", "ppb", "cloudrun"].includes(edgeMode)) {
-  throw new Error("SCRIBE_FRONTEND_EDGE_MODE must be direct, ppb, or cloudrun");
+if (!["direct", "ppb", "cloudrun", "proxy"].includes(edgeMode)) {
+  throw new Error("SCRIBE_FRONTEND_EDGE_MODE must be direct, ppb, cloudrun, or proxy");
 }
 const ingressAllowed = ingressPolicy(JSON.parse(process.env.SCRIBE_FRONTEND_ALLOWED_IPS || "[]"));
 const activeStreams = new Set();

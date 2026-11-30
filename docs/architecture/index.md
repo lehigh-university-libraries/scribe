@@ -14,12 +14,15 @@ packages:
 - `web`: application shell and routing
 - `mirador-scribe`: reusable Mirador 4 OCR editor plugin
 
-Cloud SQL for MySQL stores cloud application state; MariaDB remains the local
-Compose database. Triplet mirrors explicitly published Presentation resources in
+The on-prem Compose runtime stores application state in MySQL; the retained
+cloud-only runtime uses Cloud SQL for MySQL. Triplet mirrors explicitly published Presentation resources in
 its own SQL database. The API gates source upload and Image API reads. Secret
-Manager owns cloud OAuth/provider credentials; local development may use Vault.
-Cloud Run hosts the API, request-driven worker, and private helpers. All durable cloud
-state is outside container filesystems, and no cloud VM is deployed.
+Manager owns OAuth/provider credentials in development and production.
+The VM hosts the frontend, API, polling worker, uploads, and private helpers;
+Cloud Run retains inference. The cloud-only runtime uses a request-driven
+worker. Durable state lives in databases, volumes, or object storage rather
+than container filesystems. See [deployment](../operations/deployment.md)
+for the staged cutover and dedicated VM identity.
 
 See [architecture decisions](decisions.md#production-topology-and-availability)
 for the managed topology and [threat model](threat-model.md) for trust boundaries.

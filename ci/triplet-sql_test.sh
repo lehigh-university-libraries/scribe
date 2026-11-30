@@ -5,30 +5,39 @@ cd "$ROOT_DIR"
 COMPOSE_PROJECT_NAME="scribe-ci-triplet-$(date +%s)-$$"
 COMPOSE_FILE="$ROOT_DIR/ci/mysql-compose.yaml"
 export COMPOSE_PROJECT_NAME COMPOSE_FILE
-TRIPLET_IMAGE='ghcr.io/libops/triplet:v1.2.4@sha256:1a1abbae387129c6a157005fdab43f0256adc6a1652a0144df58cdcce825cd20'
+TRIPLET_IMAGE='ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85'
 export TRIPLET_PRESENTATION_WRITE_TOKEN=triplet-sql-contract-write-token-32bytes
+TEST_DIR="$(mktemp -d)"
+mkdir "$TEST_DIR/secrets"
+printf %s "$TRIPLET_PRESENTATION_WRITE_TOKEN" > "$TEST_DIR/secrets/triplet_presentation_write_token"
+printf %s mysql-contract-password > "$TEST_DIR/secrets/mysql_password"
 containers=()
 runner=
 cleanup() {
  if [ -n "$runner" ]; then docker rm -f "$runner" >/dev/null 2>&1 || true; fi
  for container in "${containers[@]}"; do docker rm -f "$container" >/dev/null 2>&1 || true; done
  docker compose down --volumes --remove-orphans >/dev/null
+ rm -rf "$TEST_DIR"
 }
 trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 180
-docker compose exec -T mariadb mysql -uroot -pmysql-contract-root-password -e "CREATE DATABASE triplet; GRANT ALL ON triplet.* TO 'scribe'@'%';" >/dev/null
+docker compose exec -T mysql mysql -uroot -pmysql-contract-root-password -e "CREATE DATABASE triplet; GRANT ALL ON triplet.* TO 'scribe'@'%';" >/dev/null
 network="${COMPOSE_PROJECT_NAME}_default"
-triplet_args=(--network "$network" --env PUBLIC_BASE_URL=https://iiif.example.org --env TRIPLET_PRESENTATION_WRITE_TOKEN --env 'TRIPLET_DATABASE_DSN=scribe:mysql-contract-password@tcp(mariadb:3306)/triplet?parseTime=true')
-migration="$(docker create "${triplet_args[@]}" "$TRIPLET_IMAGE" -config /etc/triplet/cloud-run.yaml -migrate-presentation-mariadb)"
+triplet_args=(--entrypoint /bin/sh --network "$network" --env DATABASE_PASSWORD_FILE=/run/secrets/mysql_password --env PUBLIC_BASE_URL=https://iiif.example.org --env TRIPLET_PRESENTATION_WRITE_TOKEN)
+migration="$(docker create "${triplet_args[@]}" "$TRIPLET_IMAGE" /tmp/triplet-entrypoint.sh -config /etc/triplet/cloud-run.yaml -migrate-presentation-mariadb)"
 containers+=("$migration")
 docker cp config/triplet-cloud-run.yaml "$migration:/etc/triplet/cloud-run.yaml"
+docker cp scripts/triplet-entrypoint.sh "$migration:/tmp/triplet-entrypoint.sh"
+docker cp "$TEST_DIR/secrets" "$migration:/run/secrets"
 docker start -a "$migration"
 docker rm "$migration" >/dev/null
 containers=()
 for _ in 1 2; do
- container="$(docker create --publish 127.0.0.1::8082 "${triplet_args[@]}" "$TRIPLET_IMAGE" -config /etc/triplet/cloud-run.yaml)"
+ container="$(docker create --publish 127.0.0.1::8082 "${triplet_args[@]}" "$TRIPLET_IMAGE" /tmp/triplet-entrypoint.sh -config /etc/triplet/cloud-run.yaml)"
  containers+=("$container")
  docker cp config/triplet-cloud-run.yaml "$container:/etc/triplet/cloud-run.yaml"
+ docker cp scripts/triplet-entrypoint.sh "$container:/tmp/triplet-entrypoint.sh"
+ docker cp "$TEST_DIR/secrets" "$container:/run/secrets"
  docker start "$container" >/dev/null
 done
 wait_ready() {

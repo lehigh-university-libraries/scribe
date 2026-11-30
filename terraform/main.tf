@@ -297,6 +297,8 @@ resource "google_pubsub_topic" "transcription_jobs_dead_letter" {
 }
 
 resource "google_pubsub_subscription" "transcription_workers" {
+  count = var.cloud_application_enabled ? 1 : 0
+
   name  = "${local.name}-transcription-workers"
   topic = google_pubsub_topic.transcription_jobs.id
 
@@ -304,10 +306,10 @@ resource "google_pubsub_subscription" "transcription_workers" {
   message_retention_duration = "604800s"
 
   push_config {
-    push_endpoint = "${google_cloud_run_v2_service.worker.uri}/internal/transcription"
+    push_endpoint = "${google_cloud_run_v2_service.worker[0].uri}/internal/transcription"
     oidc_token {
       service_account_email = google_service_account.worker_invoker.email
-      audience              = google_cloud_run_v2_service.worker.uri
+      audience              = google_cloud_run_v2_service.worker[0].uri
     }
   }
 
@@ -383,7 +385,8 @@ resource "google_pubsub_topic_iam_member" "transcription_dead_letter_publisher" 
 }
 
 resource "google_pubsub_subscription_iam_member" "transcription_dead_letter_source_subscriber" {
-  subscription = google_pubsub_subscription.transcription_workers.name
+  count        = var.cloud_application_enabled ? 1 : 0
+  subscription = google_pubsub_subscription.transcription_workers[0].name
   role         = "roles/pubsub.subscriber"
   member       = "serviceAccount:${local.pubsub_service_agent}"
 }

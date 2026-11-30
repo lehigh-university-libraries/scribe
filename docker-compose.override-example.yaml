@@ -1,18 +1,12 @@
 x-scribe-local-app-env: &scribe-local-app-env
+  SEGMENTATION_SERVICE_AUDIENCE: ""
   SEGMENTATION_SERVICE_URL: http://segmentor:8080
   SEGMENTATION_MODEL_ENDPOINTS_JSON: '{"kraken":{"url":"http://segmentor:8080","audience":""},"newspapers":{"url":"http://segmentor:8080","audience":""},"ppdoclayout":{"url":"http://segmentor:8080","audience":""},"layout+kraken":{"url":"http://segmentor:8080","audience":""}}'
   IIIF_INTERNAL_BASE: http://triplet:8080/iiif/3
   IIIF_SOURCE_BASE: http://api:8080/static/uploads
   TRIPLET_PRESENTATION_INTERNAL_BASE: http://triplet:8080/presentation/v3
-  VAULT_TOKEN: ${VAULT_TOKEN:-}
 
 services:
-  # The local frontend is the browser-facing edge and proxies API/IIIF paths.
-  # The base file keeps Traefik's port for VM deployments, so reset it here to
-  # avoid two services claiming host port 80.
-  traefik:
-    ports: !reset []
-
   api:
     build:
       context: .
@@ -24,7 +18,11 @@ services:
       triplet:
         condition: service_healthy
 
+  pdf-export:
+    build: .
+
   worker:
+    build: .
     environment: *scribe-local-app-env
     depends_on:
       segmentor:
@@ -33,36 +31,13 @@ services:
         condition: service_healthy
 
   frontend:
-    image: ${SCRIBE_FRONTEND_IMAGE:-scribe-frontend:local}
     build:
       context: .
       dockerfile: Dockerfile.frontend
-    ports:
+    ports: !override
       - "80:8888"
     environment:
-      SCRIBE_FRONTEND_BACKEND_ORIGIN: http://api:8080
       SCRIBE_FRONTEND_EDGE_MODE: direct
-      SCRIBE_FRONTEND_PRESENTATION_ORIGIN: http://triplet:8080
-    depends_on:
-      api:
-        condition: service_healthy
-      triplet:
-        condition: service_healthy
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:8888/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      retries: 12
-      start_period: 20s
-    restart: unless-stopped
-    stop_grace_period: 20s
 
   segmentor:
     build:
@@ -86,6 +61,3 @@ services:
       start_period: 60s
     restart: unless-stopped
     stop_grace_period: 30s
-
-  triplet:
-    image: ${TRIPLET_IMAGE:-ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85}

@@ -37,38 +37,38 @@ if [ "$FAST_MODE" = "true" ] && [ "$REQUIRE_TEST_DB" = "true" ]; then
   exit 2
 fi
 
-# If MariaDB is running via Docker Compose, the full suite joins its network
+# If MySQL is running via Docker Compose, the full suite joins its network
 # and receives TEST_DSN. Fast mode is intentionally unit-only and ignores an
 # ambient database so cached package results remain safe and deterministic.
 NETWORK_ARGS=()
 DSN_ARGS=()
-DB_USER="${MARIADB_USER:-scribe}"
-DB_NAME="${MARIADB_DATABASE:-scribe}"
+DB_USER="${MYSQL_USER:-scribe}"
+DB_NAME="${MYSQL_DATABASE:-scribe}"
 if [ "$FAST_MODE" = "false" ] && command -v docker >/dev/null 2>&1; then
-  MARIADB_ID="$({
-    docker compose -f "${ROOT_DIR}/docker-compose.yaml" ps -q mariadb 2>/dev/null || true
+  MYSQL_ID="$({
+    docker compose ps -q mysql 2>/dev/null || true
   } | head -1)"
-  if [ -n "$MARIADB_ID" ]; then
-    NETWORK="$({ docker inspect "$MARIADB_ID" \
+  if [ -n "$MYSQL_ID" ]; then
+    NETWORK="$({ docker inspect "$MYSQL_ID" \
       --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' \
       2>/dev/null || true; } | awk '{print $1}')"
     if [ -n "$NETWORK" ]; then
-      echo "MariaDB detected — running integration tests on network: $NETWORK"
+      echo "MySQL detected — running integration tests on network: $NETWORK"
       NETWORK_ARGS=(--network "$NETWORK")
       if [ -n "${SCRIBE_TEST_DB_PASSWORD:-}" ]; then
         DB_PASSWORD="$SCRIBE_TEST_DB_PASSWORD"
-      elif [ -f "./secrets/mariadb_password" ]; then
-        DB_PASSWORD="$(tr -d '\n' < ./secrets/mariadb_password)"
+      elif [ -f "./secrets/mysql_password" ]; then
+        DB_PASSWORD="$(tr -d '\n' < ./secrets/mysql_password)"
       else
         DB_PASSWORD="scribe"
       fi
-      DSN_ARGS=(-e "TEST_DSN=${DB_USER}:${DB_PASSWORD}@tcp(mariadb:3306)/${DB_NAME}?parseTime=true")
+      DSN_ARGS=(-e "TEST_DSN=${DB_USER}:${DB_PASSWORD}@tcp(mysql:3306)/${DB_NAME}?parseTime=true")
     fi
   fi
 fi
 
 if [ "$REQUIRE_TEST_DB" = "true" ] && [ "${#DSN_ARGS[@]}" -eq 0 ]; then
-  echo "Required MariaDB test service is unavailable or has no Compose network." >&2
+  echo "Required MySQL test service is unavailable or has no Compose network." >&2
   exit 1
 fi
 if [ "$TEST_MODE" = "host" ] && [ "${#DSN_ARGS[@]}" -ne 0 ]; then

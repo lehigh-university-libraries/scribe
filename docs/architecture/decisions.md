@@ -35,14 +35,47 @@ protected `production` environment.
 
 ## Production topology and availability
 
-The deployment target is entirely managed: Cloud Run hosts the frontend, API,
+The target topology places the frontend, API, database-polling workers,
+MySQL 8.4, uploads, SQL-backed Triplet, and PDF converter on an on-prem VM using
+Docker Compose. OCR/GPU inference stays on authenticated Cloud Run services.
+Secret Manager continues to own deployment credentials. A dedicated VM service
+account receives an explicitly provisioned ADC key and only inference invocation
+and deployment-secret permissions. The host TLS proxy is the sole public edge;
+the frontend listener binds host loopback and validates normalized forwarding
+headers. This consolidates application operations on the existing VM while
+keeping accelerated inference independently managed.
+
+The base `docker-compose.yaml` fully expresses production, and development adds
+only an ignored `docker-compose.override.yaml`, so `make up` is one command in
+every environment and environments differ only by `.env` values. Runtime
+scripts and Make targets carry no cloud tooling; Terraform targets remain for
+the Cloud Run inference services. Vault is removed: Secret Manager supplies
+OAuth and provider credentials in dev and prod, and the local database password
+is a generated Compose secret rather than a GCP value.
+
+Cutover is staged: prepare the VM identity and restore, verify application
+behavior, then disable cloud application compute/delivery through Terraform.
+Cloud SQL, uploads, backups, and secrets remain available during the recovery
+window. New VM data requires independent backups; the VM is a single failure
+domain and does not inherit Cloud SQL regional HA. See
+[deployment](../operations/deployment.md) for the executable procedure.
+
+The VM keeps MySQL 8.4 because MariaDB has no supported migration path from
+MySQL 8.x and the acceptance suite already covers MySQL 8.4. Restored IIIF IDs
+are rewritten to the VM's public origin by a reviewed, idempotent Go migration.
+Operators rotate the VM key manually; scheduled rotation is deferred. Moving an inference model between Cloud Run and on-prem
+changes only its URL and optional audience; an empty audience means no
+authentication. The [cutover decisions](../operations/deployment.md#cutover-decisions)
+record status and constraints.
+
+The retained cloud-only topology uses Cloud Run for the frontend, API,
 worker, Triplet, PDF converter, and private OCR helpers. Cloud SQL for MySQL 8.4
 stores Scribe and Triplet in separate databases on one instance. GCS stores
 source uploads. Secret Manager stores OAuth, provider, database, and application
-token credentials. There is no Scribe-managed VM, Cloud Compose, Traefik, or
-cloud Vault server.
+token credentials. It has no cloud VM, Cloud Compose, Traefik, or cloud Vault
+server.
 
-The frontend and API share a Cloud Run instance with the Triplet image helper,
+In that cloud-only topology, the frontend and API share a Cloud Run instance with the Triplet image helper,
 PDF converter, and Private Service Connect Cloud SQL Auth Proxy. The worker is a separate
 private Cloud Run service with request-based billing, a zero instance floor,
 and authenticated Pub/Sub push delivery. Cloud Scheduler wakes it every thirty
@@ -65,10 +98,9 @@ a separate daily uploads copy, versioning, and soft deletion. These settings do
 not establish a coordinated application RPO or serving-application RTO; an
 isolated restoration must verify database state and compatible blob versions.
 
-Existing Vault bootstrap credentials are copied with
-`make secret-manager-secrets` before removing the cloud Vault deployment.
-Database-engine acceptance runs against pinned MySQL 8.4 as well as local
-MariaDB; publication tests exercise two Triplet replicas sharing MySQL.
+Vault and its Make targets are removed; bootstrap credentials live in Secret
+Manager. Database-engine acceptance runs against pinned MySQL 8.4, the engine
+used in every environment; publication tests exercise two Triplet replicas sharing MySQL.
 
 See [deployment](../operations/deployment.md),
 [backup and restore](../operations/backup-restore.md), and the provider contracts:

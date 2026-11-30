@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+export SECRET_MANAGER_PROJECT_ID=example-project SECRET_MANAGER_PREFIX=scribe-dev-secret
+export SCRIBE_DEPLOYMENT_WORKSPACE=dev PUBLIC_BASE_URL=http://localhost
 
 fail() {
   echo "Persistence generation test failed: $*" >&2
@@ -19,7 +21,7 @@ prior_generation="canonical-v1"
 # App-owned token repair changes one nonsecret service label. Docker Compose
 # includes labels in its service configuration hash, so an ordinary local or
 # hosted `compose up` recreates every process that copied a repaired file token
-# into its environment without disrupting MariaDB's persistence generation.
+# into its environment without disrupting MySQL's persistence generation.
 render_token_generation() {
   SCRIBE_LOCAL_TOKEN_GENERATION="$1" \
     docker compose -f docker-compose.yaml config --format json
@@ -54,7 +56,7 @@ mapfile -t token_consumers < <(
   ' <<<"$first_token_config" |
     sort
 )
-[[ "${token_consumers[*]}" == "api triplet worker" ]] ||
+[[ "${token_consumers[*]}" == "api triplet triplet-migrate worker" ]] ||
   fail "unexpected app-owned token consumer set: ${token_consumers[*]}"
 mapfile -t all_services < <(jq -er '.services | keys[]' <<<"$first_token_config")
 for service in "${all_services[@]}"; do
