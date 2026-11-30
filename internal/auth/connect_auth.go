@@ -34,6 +34,10 @@ func (m *Manager) GetAuthMe(ctx context.Context, _ *scribev1.GetAuthMeRequest) (
 		resp.LogoutUrl = "/logout"
 	}
 	if principal.Authenticated {
+		resp.EditorDraftScope = principal.EditorDraftScope
+		if resp.EditorDraftScope == "" && principal.WorkspaceID != 0 && principal.UserID != 0 {
+			resp.EditorDraftScope = fmt.Sprintf("user:%d:%d", principal.WorkspaceID, principal.UserID)
+		}
 		resp.User = &scribev1.AuthUser{
 			Id:                 principal.UserID,
 			Email:              principal.Email,

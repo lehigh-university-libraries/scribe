@@ -174,3 +174,12 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 DELETE FROM item_images
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND item_id = sqlc.arg(item_id);
+
+-- name: DeleteLineReviewsForItemResourceGraph :exec
+DELETE review
+FROM annotation_line_reviews review
+JOIN item_images target ON target.id = review.item_image_id
+WHERE target.workspace_id = sqlc.arg(workspace_id)
+  AND target.item_id = sqlc.arg(item_id)
+  AND (sqlc.arg(item_image_id) = 0 OR target.id = sqlc.arg(item_image_id))
+  AND review.workspace_id = sqlc.arg(workspace_id);

@@ -22,6 +22,7 @@ export interface AnnotationCorrectionMetric {
 }
 
 export interface AnnotationPageSnapshot {
+  reviewedIds?: string[];
   groundTruth?: boolean;
   page: AnnotationPage;
   revision: string;
@@ -72,6 +73,7 @@ export async function getAnnotationPage(itemImageId: string): Promise<Annotation
   const resp = await client().getAnnotationPage({ itemImageId: BigInt(itemImageId) });
   return {
     ...(resp.groundTruth ? { groundTruth: true } : {}),
+    reviewedIds: resp.reviewedAnnotationIds,
     canvasUri: resp.canvasUri,
     page: parseAnnotationPage(resp.annotationPageJson),
     revision: resp.revision.toString(),
@@ -81,6 +83,11 @@ export async function getAnnotationPage(itemImageId: string): Promise<Annotation
 
 export async function markGroundTruth(itemImageId: string, expectedRevision: string, marked: boolean): Promise<void> {
   await client().markGroundTruth({ itemImageId: BigInt(itemImageId), expectedRevision: BigInt(expectedRevision), marked });
+}
+
+export async function setLineReview(itemImageId: string, expectedRevision: string, annotationIds: string[], reviewed: boolean): Promise<string[]> {
+  const response = await client().setLineReview({ itemImageId: BigInt(itemImageId), expectedRevision: BigInt(expectedRevision), annotationIds, reviewed });
+  return response.reviewedAnnotationIds;
 }
 
 export async function exportGroundTruth(contextId = 0n, itemId = ""): Promise<Uint8Array> {
@@ -100,6 +107,7 @@ export async function saveAnnotationPage(
     });
     return {
       canvasUri: resp.canvasUri,
+      reviewedIds: resp.reviewedAnnotationIds,
       correction: resp.correction
         ? {
           baselineCharacters: resp.correction.baselineCharacters,
@@ -281,6 +289,7 @@ export async function exportAnnotationPage(
 }
 
 const adapterAnnotationClient = {
+  setLineReview,
   getAnnotationPage,
   saveAnnotationPage,
   enrichAnnotation,

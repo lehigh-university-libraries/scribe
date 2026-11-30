@@ -98,7 +98,7 @@ that never silently truncate long-line edits.
 - `mirador-scribe`: Vitest covers the geometry clamps, the metrics diff, the
   gesture guard, keyboard routing, hit-target clicks versus drags, word move and
   resize clamping, the transcript pane reading order, non-overlapping flow, fit and margin, delete-target
-  resolution, the auto read overlay, the reprocess request, and the
+  resolution, the automatic transcript pane, the reprocess request, and the
   `scribe:edit-metrics` payload after a save.
 - `web`: Vitest covers the header context selector, reprocessing with the
   chosen context and adopting it for later adapters, the scoped reprocess
@@ -110,7 +110,22 @@ that never silently truncate long-line edits.
   Save assertions accept the correction summary in the live status message;
   deployed readiness also verifies the saved canonical annotations.
   Local Chromium and deployed readiness share save-success and responsive
-  geometry checks, including visibility of all 18 primary toolbar actions.
+  geometry checks, including visibility of the 13 basic primary toolbar actions (18 in Advanced).
   The DB-backed full-editor check retains the completed-transcription status
   while resizing through the deployed viewports, so header content and inherited
   button spacing cannot silently clip the toolbar in landscape.
+
+## November editor pass
+
+| Finding | Change | Evidence |
+| --- | --- | --- |
+| Deleting a word could select a region or another line | Prefer a surviving sibling word, then its owner line | IIIF utility deletion regression |
+| Line moves left words behind; pointer conversion happened late | Transform the bundle atomically and capture image origin at pointerdown | Utility transform and overlay drag regression |
+| Preview disagreed with clamped release geometry | Preview uses the same image-space clamp | Overlay preview/commit regression |
+| Word tools crowded the main correction path | Transcript default, Advanced word tools, basic line handles | Mode and toolbar tests |
+| Canonical line order could be changed by save | Durable explicit ownership; reorder remains a draft edit | Two-save ownership regression |
+| Same-y columns could mix exported words | Apply Scribe ownership at the export boundary | Four-format column/order regression |
+| Spread pages were too small alongside transcript | Conservative detection, page headings and fit controls | Detector fixtures; mounted browser validation tracked separately |
+
+The [implementation review](editor-2up-reorder-polish-proposal.md) records scope
+and remaining limits. No representative real-scan visual acceptance is claimed.

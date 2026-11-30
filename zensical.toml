@@ -39,6 +39,8 @@ nav = [
     "development/adding-rpc.md",
     "development/mirador-plugin.md",
     "development/editor-ux-review.md",
+    "development/editor-2up-reorder-polish-proposal.md",
+    "development/editor-autosave-review-proposal.md",
     "development/web-frontend.md",
     "development/testing.md",
     "development/database-migrations.md",

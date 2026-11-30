@@ -1,5 +1,10 @@
 export type EditorKeyboardCommand =
   | 'save'
+  | 'next-page'
+  | 'previous-page'
+  | 'next-doubtful'
+  | 'previous-doubtful'
+  | 'help'
   | 'dismiss-overlay'
   | 'undo'
   | 'redo'
@@ -33,9 +38,13 @@ export function editorKeyboardCommand(
   const lower = key.toLowerCase();
   const command = Boolean(event.metaKey || event.ctrlKey);
   if (command && lower === 's') return 'save';
+  if (!command && event.altKey && key === 'PageDown') return 'next-page';
+  if (!command && event.altKey && key === 'PageUp') return 'previous-page';
   if (!command && !event.altKey && key === 'Escape') return 'dismiss-overlay';
-  if (editableTarget) return null;
   if (command && lower === 'z') return event.shiftKey ? 'redo' : 'undo';
+  if (!command && !event.altKey && key === 'F8') return event.shiftKey ? 'previous-doubtful' : 'next-doubtful';
+  if (editableTarget) return null;
+  if (!command && !event.altKey && key === '?') return 'help';
   if (command && (key === 'Backspace' || key === 'Delete')) return 'delete';
   if (!command && !event.altKey && key === 'Delete') return 'delete';
   if (!command && event.altKey && lower === 's') return 'split-line';

@@ -105,6 +105,7 @@ afterEach(async () => {
   container?.remove();
   root = undefined;
   container = undefined;
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -152,6 +153,7 @@ describe('ScribeActionPanel', () => {
     const granularityLegend = document.querySelector('[aria-label="Text granularity legend"]');
     expect(granularityLegend?.textContent).toContain('Line boundaries');
     expect(granularityLegend?.textContent).toContain('Word boundaries');
+    await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Advanced')?.click());
     expect(document.querySelector('button[aria-label="scribeEditorSplitLine"]')?.getAttribute('aria-keyshortcuts')).toBe('Alt+S');
     expect(document.querySelector('button[aria-label="scribeEditorJoinLines"]')?.getAttribute('aria-keyshortcuts')).toBe('Alt+L');
     expect(document.querySelector('button[aria-label="scribeEditorJoinWords"]')?.getAttribute('aria-keyshortcuts')).toBe('Alt+W');
@@ -189,17 +191,17 @@ describe('ScribeActionPanel', () => {
     const modeSwitch = document.querySelector('[role="group"][aria-label="Overlay mode"]');
     const modeButtons = [...(modeSwitch?.querySelectorAll('button') || [])];
     expect(modeButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Off overlay', 'Edit overlay', 'Read overlay', 'Outline overlay', 'Transcript overlay',
+      'Off overlay', 'Read overlay', 'Transcript overlay',
     ]);
     expect(modeButtons.map((button) => button.getAttribute('aria-pressed'))).toEqual([
-      'false', 'false', 'true', 'false', 'false',
+      'false', 'true', 'false',
     ]);
-    expect(modeButtons[4]?.getAttribute('aria-keyshortcuts')).toBe('T');
+    expect(modeButtons[2]?.getAttribute('aria-keyshortcuts')).toBe('T');
 
-    await act(async () => modeButtons[4]?.click());
+    await act(async () => modeButtons[2]?.click());
     expect(onSelectOverlayMode).toHaveBeenCalledWith('transcript');
     // Re-selecting a mode still records an explicit preference before OCR arrives.
-    await act(async () => modeButtons[2]?.click());
+    await act(async () => modeButtons[1]?.click());
     expect(onSelectOverlayMode).toHaveBeenLastCalledWith('read');
   });
 

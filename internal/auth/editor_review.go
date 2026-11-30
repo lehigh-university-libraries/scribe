@@ -272,6 +272,7 @@ func (m *Manager) editorReviewSessionPrincipal(ctx context.Context, rawToken str
 		Name:               session.ReviewerName,
 		Authenticated:      true,
 		AuthType:           "review_session",
+		EditorDraftScope:   fmt.Sprintf("review:%d:%d", session.Workspace.ID, session.ID),
 		WorkspaceID:        session.Workspace.ID,
 		WorkspaceName:      session.Workspace.Name,
 		WorkspaceRole:      leastPrivilegedWorkspaceRole("write", session.IssuerRole),

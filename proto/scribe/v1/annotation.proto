@@ -59,7 +59,16 @@ message GetAnnotationPageResponse {
   uint64 revision = 4;
   string updated_at = 5;
   bool ground_truth = 6;
+  repeated string reviewed_annotation_ids = 7;
 }
+
+message SetLineReviewRequest {
+  uint64 item_image_id = 1 [(buf.validate.field).uint64.gt = 0];
+  uint64 expected_revision = 2 [(buf.validate.field).uint64.gt = 0];
+  repeated string annotation_ids = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 10000, unique: true, items: {string: {min_len: 1, max_len: 2048}}}];
+  bool reviewed = 4;
+}
+message SetLineReviewResponse { repeated string reviewed_annotation_ids = 1; }
 
 message MarkGroundTruthRequest {
   uint64 item_image_id = 1 [(buf.validate.field).uint64.gt = 0];
@@ -115,6 +124,7 @@ message SaveAnnotationPageResponse {
   string updated_at = 5;
   // Present only when the image has an OCR run baseline to score against.
   AnnotationCorrectionMetric correction = 6;
+  repeated string reviewed_annotation_ids = 7;
 }
 
 message GetAnnotationRequest {
@@ -394,6 +404,13 @@ service AnnotationService {
     option (scribe.v1.options.v1.authz) = {
       resource: RESOURCE_TYPE_ITEM_IMAGE
       level: ACCESS_LEVEL_READ
+      resource_id_field: "item_image_id"
+    };
+  }
+  rpc SetLineReview(SetLineReviewRequest) returns (SetLineReviewResponse) {
+    option (scribe.v1.options.v1.authz) = {
+      resource: RESOURCE_TYPE_ITEM_IMAGE
+      level: ACCESS_LEVEL_WRITE
       resource_id_field: "item_image_id"
     };
   }

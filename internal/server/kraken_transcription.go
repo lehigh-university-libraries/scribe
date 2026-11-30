@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lehigh-university-libraries/htr/pkg/ocrpage"
 	"github.com/lehigh-university-libraries/htr/pkg/remoteocr"
 	"github.com/lehigh-university-libraries/scribe/internal/models"
+	"github.com/lehigh-university-libraries/scribe/internal/pagelayout"
 	"github.com/lehigh-university-libraries/scribe/internal/providerregistry"
 	"github.com/lehigh-university-libraries/scribe/internal/segmentor"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
@@ -48,7 +50,47 @@ func (h *Handler) recognizeKrakenJobPage(ctx context.Context, job *store.Transcr
 	if result.Provider != "kraken" || result.Model != pctx.TranscriptionModel || len(result.Lines) > transcriptionJobSegmentLimit() {
 		return nil, permanentTranscriptionFailure("invalid Kraken OCR response")
 	}
-	return krakenAnnotations(fmt.Sprintf("transcription-job-%d-recognition", job.ID), img.CanvasURI, result.Lines), nil
+	scope := fmt.Sprintf("transcription-job-%d-recognition", job.ID)
+	items := krakenAnnotations(scope, img.CanvasURI, result.Lines)
+	if pctx.DocumentProfile() != "letter" {
+		return items, nil
+	}
+	var lines []ocrpage.Line
+	for _, value := range items {
+		annotation := value.(map[string]any)
+		if annStringValue(annotation, "textGranularity") != "line" {
+			continue
+		}
+		x1, y1, x2, y2, parseErr := parseXYWH(extractFragment(annotation))
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		lines = append(lines, ocrpage.Line{ID: annStringValue(annotation, "id"), Box: ocrpage.Rect{X1: x1, Y1: y1, X2: x2, Y2: y2}})
+	}
+	page := pagelayout.LetterSpread(ocrpage.FromLines(int(img.Width), int(img.Height), lines))
+	if len(page.Regions) != 2 || page.Regions[0].ID != "letter-page-1" {
+		return items, nil
+	}
+	blocks, err := pageAnnotations(scope, img.CanvasURI, page, ocrpage.LevelRegion)
+	if err != nil {
+		return nil, err
+	}
+	grouped := assignSpatialWordsToLines(items, nil)
+	byID := make(map[string]any, len(items))
+	for _, value := range items {
+		annotation := value.(map[string]any)
+		byID[annStringValue(annotation, "id")] = value
+	}
+	ordered := append(make([]any, 0, len(items)+2), blocks...)
+	for _, region := range page.Regions {
+		for _, line := range region.Lines {
+			ordered = append(ordered, byID[line.ID])
+			for _, word := range grouped[line.ID] {
+				ordered = append(ordered, word.annotation)
+			}
+		}
+	}
+	return ordered, nil
 }
 
 func krakenAnnotations(scope, canvas string, lines []remoteocr.Line) []any {
@@ -62,6 +104,7 @@ func krakenAnnotations(scope, canvas string, lines []remoteocr.Line) []any {
 		for j, word := range line.Words {
 			annotation := transcriptionAnnotation(annotationID(scope, "word", fmt.Sprintf("line-%d-word-%d", i+1, j+1)), "word", word.Text, canvas, box(word))
 			annotation["partOf"] = map[string]any{"id": lineID, "type": "Annotation"}
+			addOCRConfidence(annotation, word.Confidence)
 			items = append(items, annotation)
 		}
 	}

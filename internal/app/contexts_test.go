@@ -47,3 +47,18 @@ func TestSystemContextStartupRejectsUnregisteredModelsAndMultipleDefaults(t *tes
 		t.Fatal("accepted two defaults")
 	}
 }
+
+func TestSystemContextDocumentProfilesRemainConsistent(t *testing.T) {
+	for _, preset := range systemContexts(systemContextTestConfig()) {
+		want := "generic"
+		if strings.HasPrefix(preset.Name, "Letters") {
+			want = "letter"
+		}
+		if strings.HasPrefix(preset.Name, "Newspapers") {
+			want = "newspaper"
+		}
+		if got := preset.DocumentProfile(); got != want {
+			t.Fatalf("%s profile=%q, want %q", preset.Name, got, want)
+		}
+	}
+}

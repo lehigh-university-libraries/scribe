@@ -1,6 +1,25 @@
 package server
 
-import "github.com/lehigh-university-libraries/htr/pkg/ocrpage"
+import (
+	"fmt"
+	"github.com/lehigh-university-libraries/htr/pkg/ocrpage"
+	"math"
+)
+
+const confidenceProperty = "https://github.com/lehigh-university-libraries/scribe/ns#confidence"
+
+func addOCRConfidence(annotation map[string]any, confidence float64) {
+	if math.IsNaN(confidence) || math.IsInf(confidence, 0) || confidence <= 0 || confidence > 1 {
+		return
+	}
+	if bodies, ok := annotation["body"].([]any); ok {
+		for _, value := range bodies {
+			if body, ok := value.(map[string]any); ok && body["type"] == "TextualBody" {
+				body[confidenceProperty] = confidence
+			}
+		}
+	}
+}
 
 func originalPageJSON(page *ocrpage.Page) string {
 	if page == nil {
@@ -35,6 +54,13 @@ func pageAnnotations(scope, canvas string, page ocrpage.Page, levels ...ocrpage.
 		return nil, err
 	}
 	items := make([]any, len(annotations))
+	confidenceByID := make(map[string]float64)
+	for _, line := range page.Lines() {
+		confidenceByID[annotationID(scope, "line", line.ID)] = line.Confidence
+		for _, word := range line.Words {
+			confidenceByID[annotationID(scope, "word", word.ID)] = word.Confidence
+		}
+	}
 	for i, annotation := range annotations {
 		bodies := annotation["body"].([]map[string]any)
 		bodyValues := make([]any, len(bodies))
@@ -46,8 +72,12 @@ func pageAnnotations(scope, canvas string, page ocrpage.Page, levels ...ocrpage.
 			bodyValues[j] = body
 		}
 		annotation["body"] = bodyValues
+		addOCRConfidence(annotation, confidenceByID[annStringValue(annotation, "id")])
 		target := annotation["target"].(map[string]any)
 		target["source"] = map[string]any{"id": canvas, "type": "Canvas"}
+		if annotation["textGranularity"] == "block" && len(page.Regions) == 2 && page.Regions[0].ID == "letter-page-1" {
+			annotation["label"] = map[string]any{"none": []any{fmt.Sprintf("Page %d", i+1)}}
+		}
 		items[i] = annotation
 	}
 	return items, nil

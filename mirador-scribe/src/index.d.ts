@@ -79,6 +79,9 @@ export type {
 
 declare global {
   interface DocumentEventMap {
+    'scribe:review-lines': CustomEvent<{ windowId: string; canvasId: string; annotationIds: string[]; reviewed: boolean; nextPage?: boolean }>;
+    'scribe:end-typing': CustomEvent<{ windowId: string; canvasId: string }>;
+    'scribe:replace-text': CustomEvent<{ windowId: string; canvasId: string; find: string; replacement: string }>;
     'scribe:active-canvas': CustomEvent<ScribeActiveCanvasEventDetail>;
     'scribe:request-editor-state': CustomEvent<ScribeEditorStateRequestEventDetail>;
     'scribe:annotation-mutation': CustomEvent<ScribeAnnotationMutationEventDetail>;
@@ -116,3 +119,5 @@ export interface MiradorPluginDescriptor extends Record<string, unknown> {
 
 declare const scribeMiradorPlugin: readonly MiradorPluginDescriptor[];
 export default scribeMiradorPlugin;
+export function clearDrafts(): Promise<void>;
+export function startDraftJournal(): Promise<void>;

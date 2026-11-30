@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useAnnotationBootstrap } from './useAnnotationBootstrap';
+import { createEditorSessionCache, editorSessionCacheReducer } from '../editor/sessionCache';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,7 +45,11 @@ it('restarts a same-Canvas load when the prior effect is cancelled before settle
   const secondAdapter = {
     loadSnapshot: vi.fn(async () => ({ page: canonicalPage, revision: '7' })),
   };
-  const dispatchSessionForCanvas = vi.fn();
+  let cache = createEditorSessionCache(canvasId);
+  const dispatchSessionForCanvas = vi.fn((id, action) => {
+    cache = editorSessionCacheReducer(cache, { ...action, canvasId: id });
+    return cache;
+  });
   const loadedCanvasRef = { current: '' };
   const receiveAnnotation = vi.fn();
   const options = {

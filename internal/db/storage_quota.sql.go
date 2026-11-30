@@ -159,6 +159,9 @@ FROM (
   FROM annotation_ground_truth gt JOIN item_images ii ON ii.id = gt.item_image_id
   WHERE gt.workspace_id = ? AND ii.item_id = ?
   UNION ALL
+  SELECT 128 FROM annotation_line_reviews lr JOIN item_images ii ON ii.id = lr.item_image_id
+  WHERE lr.workspace_id = ? AND ii.item_id = ?
+  UNION ALL
   SELECT OCTET_LENGTH(a.payload)
   FROM annotations a
   JOIN item_images ii ON ii.id = a.item_image_id
@@ -200,6 +203,8 @@ func (q *Queries) GetItemDurableDatabaseBytes(ctx context.Context, arg GetItemDu
 		arg.ItemID,
 		arg.WorkspaceID,
 		arg.ItemID,
+		arg.WorkspaceID,
+		arg.ItemID,
 	)
 	var database_bytes int64
 	err := row.Scan(&database_bytes)
@@ -217,6 +222,9 @@ FROM (
   FROM annotation_pages ap
   WHERE ap.workspace_id = ?
     AND ap.item_image_id = ?
+  UNION ALL
+  SELECT 128 FROM annotation_line_reviews lr
+  WHERE lr.workspace_id = ? AND lr.item_image_id = ?
   UNION ALL
   SELECT OCTET_LENGTH(gt.payload) + OCTET_LENGTH(gt.original_page) + OCTET_LENGTH(gt.transcript)
   FROM annotation_ground_truth gt
@@ -247,6 +255,8 @@ type GetItemImageDurableDatabaseBytesParams struct {
 
 func (q *Queries) GetItemImageDurableDatabaseBytes(ctx context.Context, arg GetItemImageDurableDatabaseBytesParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getItemImageDurableDatabaseBytes,
+		arg.ItemImageID,
+		arg.WorkspaceID,
 		arg.ItemImageID,
 		arg.WorkspaceID,
 		arg.ItemImageID,
@@ -637,6 +647,8 @@ SELECT
   ) + (
     SELECT COALESCE(SUM(OCTET_LENGTH(gt.payload) + OCTET_LENGTH(gt.original_page) + OCTET_LENGTH(gt.transcript)), 0)
     FROM annotation_ground_truth gt WHERE gt.workspace_id = w.id
+  ) + (
+    SELECT COUNT(*) * 128 FROM annotation_line_reviews lr WHERE lr.workspace_id = w.id
   ) + (
     SELECT COALESCE(SUM(OCTET_LENGTH(a.payload)), 0)
     FROM annotations a

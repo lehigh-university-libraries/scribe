@@ -75,3 +75,16 @@ See [deployment](../operations/deployment.md),
 [Cloud SQL versions](https://docs.cloud.google.com/sql/docs/mysql/db-versions),
 [Cloud Run billing](https://docs.cloud.google.com/run/docs/configuring/billing-settings),
 and [Private Service Connect](https://docs.cloud.google.com/sql/docs/mysql/configure-private-service-connect).
+
+## Editor durability and review provenance
+
+Automatic saves use the one canonical full-page CAS path. Browser recovery is
+an expiring, bounded draft journal and never another server persistence path.
+The authenticated server supplies the browser draft namespace so externally
+issued review sessions cannot recover their issuer's personal drafts.
+
+Provider confidence belongs on OCR TextualBodies as an absolute extension IRI;
+human reviewed state belongs in a separate, tenant-scoped fingerprint table.
+Review writes fence against the canonical revision and account for workspace
+storage quota. See [canonical IIIF](../concepts/canonical-iiif.md) and the
+[approved editor proposal](../development/editor-autosave-review-proposal.md).

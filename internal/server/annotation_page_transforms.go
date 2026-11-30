@@ -130,18 +130,9 @@ func (draft *annotationDraft) annotations(ids []string, granularity string) ([]l
 	return located, nil
 }
 
+// Line order is canonical item order, including columns and manual corrections.
 func sortLocatedAnnotations(values []locatedAnnotation) {
-	sort.SliceStable(values, func(i, j int) bool {
-		centerI := values[i].y1 + values[i].y2
-		centerJ := values[j].y1 + values[j].y2
-		if centerI != centerJ {
-			return centerI < centerJ
-		}
-		if values[i].x1 != values[j].x1 {
-			return values[i].x1 < values[j].x1
-		}
-		return values[i].index < values[j].index
-	})
+	sort.SliceStable(values, func(i, j int) bool { return values[i].index < values[j].index })
 }
 
 func (draft *annotationDraft) sortWordsInReadingOrder(values []locatedAnnotation) {

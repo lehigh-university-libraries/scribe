@@ -1379,6 +1379,18 @@ func (index *lineCoverageIndex) owner(position int) (int, bool) {
 // canonical item order owns the word, matching structural reconciliation's
 // deterministic first-line behavior.
 func assignSpatialWordsToLines(items []any, eligible map[string]struct{}) map[string][]positionedAnnotationWord {
+	assigned := make(map[string][]positionedAnnotationWord)
+	lineIDs := make(map[string]string)
+	for _, value := range items {
+		if annotation, ok := value.(map[string]any); ok && annStringValue(annotation, "textGranularity") == "line" {
+			id := annStringValue(annotation, "id")
+			if eligible == nil {
+				lineIDs[id] = extractCanvasURI(annotation)
+			} else if _, ok := eligible[id]; ok {
+				lineIDs[id] = extractCanvasURI(annotation)
+			}
+		}
+	}
 	linesByCanvas := make(map[string][]spatialLine)
 	wordsByCanvas := make(map[string][]spatialWord)
 	for position, value := range items {
@@ -1402,6 +1414,27 @@ func assignSpatialWordsToLines(items []any, eligible map[string]struct{}) map[st
 			}
 			linesByCanvas[canvasURI] = append(linesByCanvas[canvasURI], spatialLine{id: id, x1: x1, y1: y1, x2: x2, y2: y2, order: position})
 		case "word":
+			parents, ok := annotation["partOf"].([]any)
+			if parent, single := annotation["partOf"].(map[string]any); single {
+				parents = []any{parent}
+				ok = true
+			}
+			if ok {
+				owned := false
+				for _, value := range parents {
+					if parent, ok := value.(map[string]any); ok && annStringValue(parent, "type") == "Annotation" {
+						id := annStringValue(parent, "id")
+						if canvas, exists := lineIDs[id]; exists && canvas == canvasURI {
+							assigned[id] = append(assigned[id], positionedAnnotationWord{index: position, x1: x1, annotation: annotation})
+							owned = true
+							break
+						}
+					}
+				}
+				if owned {
+					continue
+				}
+			}
 			wordsByCanvas[canvasURI] = append(wordsByCanvas[canvasURI], spatialWord{
 				positionedAnnotationWord: positionedAnnotationWord{index: position, x1: x1, annotation: annotation},
 				centerX:                  x1 + (x2-x1)/2,
@@ -1410,7 +1443,6 @@ func assignSpatialWordsToLines(items []any, eligible map[string]struct{}) map[st
 		}
 	}
 
-	assigned := make(map[string][]positionedAnnotationWord)
 	for canvasURI, words := range wordsByCanvas {
 		lines := linesByCanvas[canvasURI]
 		if len(lines) == 0 || len(words) == 0 {

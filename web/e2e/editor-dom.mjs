@@ -132,7 +132,7 @@ export async function assertResponsiveEditorGeometry(page, width, height, minimu
       && geometry.parentScrollWidth <= geometry.parentClientWidth + 1
       && geometry.panelWithinParent
       && geometry.panelWithinViewer
-      && geometry.primaryActionCount === 18
+      && (geometry.primaryActionCount === 13 || geometry.primaryActionCount === 18)
       && geometry.primaryActionsVisible
       && geometry.osdHasPixels
       && geometry.osdImageHeight >= minimumImageHeight

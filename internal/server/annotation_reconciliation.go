@@ -344,40 +344,50 @@ func reconcileEditedLineWords(
 	if len(result) > iiif.MaxAnnotationsPerPage {
 		return nil, fmt.Errorf("reconciled page would exceed %d annotations", iiif.MaxAnnotationsPerPage)
 	}
-	return preserveCommittedLineOwnershipOrder(result, baseLines), nil
-}
-
-// preserveCommittedLineOwnershipOrder makes the ID-based ownership decision
-// durable for the next revision. Spatial ownership breaks ties by canonical
-// item order, so a client-prepended overlapping line would otherwise become
-// the apparent owner after one successful save even though it was forbidden
-// from claiming the words during this save. Existing line items keep their
-// relative order and occupy the earlier line slots; new structural/drawn lines
-// keep their relative order after them. Export reading order is geometry-based.
-func preserveCommittedLineOwnershipOrder(items []any, baseLines map[string]locatedAnnotation) []any {
-	existing := make([]any, 0)
-	created := make([]any, 0)
-	lineSlots := make([]int, 0)
-	for index, value := range items {
-		annotation, ok := value.(map[string]any)
-		if !ok || !strings.EqualFold(strings.TrimSpace(annStringValue(annotation, "textGranularity")), "line") {
+	finalOwners := make(map[string]string)
+	for lineID, words := range assignSpatialWordsToLines(result, nil) {
+		for _, word := range words {
+			finalOwners[annStringValue(word.annotation, "id")] = lineID
+		}
+	}
+	// Persist ownership independently of reading order for the next revision.
+	for _, value := range result {
+		word, ok := value.(map[string]any)
+		if !ok || !strings.EqualFold(annStringValue(word, "textGranularity"), "word") {
 			continue
 		}
-		lineSlots = append(lineSlots, index)
-		if _, committed := baseLines[annStringValue(annotation, "id")]; committed {
-			existing = append(existing, value)
-		} else {
-			created = append(created, value)
+		id := annStringValue(word, "id")
+		owner := baseWordOwner[id]
+		if _, exists := proposedLines[owner]; !exists {
+			owner = newLineForWord[id]
+		}
+		if owner == "" {
+			owner = finalOwners[id]
+		}
+		if owner != "" {
+			parents, ok := word["partOf"].([]any)
+			if single, exists := word["partOf"].(map[string]any); exists {
+				parents = []any{single}
+				ok = true
+			}
+			if !ok {
+				parents = nil
+			}
+			updated := false
+			for _, value := range parents {
+				if parent, ok := value.(map[string]any); ok && annStringValue(parent, "type") == "Annotation" {
+					parent["id"] = owner
+					updated = true
+					break
+				}
+			}
+			if !updated {
+				parents = append(parents, map[string]any{"id": owner, "type": "Annotation"})
+			}
+			word["partOf"] = parents
 		}
 	}
-	if len(existing) == 0 || len(created) == 0 {
-		return items
-	}
-	ordered := append(existing, created...)
-	for index, slot := range lineSlots {
-		items[slot] = ordered[index]
-	}
-	return items
+	return result, nil
 }
 
 func reconciliationAnnotations(items []any, granularity string) (map[string]locatedAnnotation, error) {

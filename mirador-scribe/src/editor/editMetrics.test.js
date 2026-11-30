@@ -128,3 +128,23 @@ describe('edit operation counters', () => {
     expect(totalEditOperations(null)).toBe(0);
   });
 });
+
+it('counts reordered common lines without treating insertion as reordering', () => {
+  const one = annotation('one', 'one');
+  const two = annotation('two', 'two');
+  const base = page([one, two]);
+  expect(pageEditMetrics(base, page([annotation('new', 'new'), one, two])).linesReordered).toBe(0);
+  const metrics = pageEditMetrics(base, page([two, one]));
+  expect(metrics.linesReordered).toBe(1);
+  expect(metrics.changedAnnotationIds).toEqual(['two']);
+  expect(formatEditMetrics(metrics)).toBe('1 line reordered');
+});
+
+it('counts minimum moves rather than every displaced row', () => {
+  const lines = Array.from({ length: 20 }, (_, index) => annotation(`line-${index}`, `text ${index}`, 'line', `10,${index * 30},80,20`));
+  const base = page(lines);
+  expect(pageEditMetrics(base, page([lines[19], ...lines.slice(0, 19)]))).toMatchObject({ linesReordered: 1, changedAnnotationIds: ['line-19'] });
+  expect(pageEditMetrics(base, page([...lines.slice(1), lines[0]]))).toMatchObject({ linesReordered: 1, changedAnnotationIds: ['line-0'] });
+  expect(pageEditMetrics(base, page([...lines].reverse())).linesReordered).toBe(19);
+  expect(pageEditMetrics(base, page(lines.slice(1))).linesReordered).toBe(0);
+});

@@ -240,6 +240,7 @@ func validateContextSelection(contextValue store.Context) error {
 
 func storeContextToProto(c store.Context) *scribev1.Context {
 	proto := &scribev1.Context{
+		EditorCharacters:      providerregistry.New(config.Get().Config).EditorCharacters(c.TranscriptionProvider, c.TranscriptionModel),
 		DocumentType:          c.DocumentProfile(),
 		Id:                    c.ID,
 		Name:                  c.Name,

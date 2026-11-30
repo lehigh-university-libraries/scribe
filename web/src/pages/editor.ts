@@ -2,6 +2,7 @@ import Mirador, { updateWindow } from "mirador";
 import { Code, ConnectError } from "@connectrpc/connect";
 import scribeMiradorPlugin, {
   annotationAdapters,
+  startDraftJournal,
   type ScribeAnnotationAdapterConstructor,
 } from "mirador-scribe";
 import {
@@ -11,7 +12,8 @@ import {
   publishItemImageEdits,
 } from "../api/annotations";
 import type { AnnotationPageSnapshot } from "../api/annotations";
-import { listContexts } from "../api/context";
+import { getContext, listContexts } from "../api/context";
+import { getAuthMe } from "../api/auth";
 import { getEditorManifest } from "../api/items";
 import { getOCRRun, reprocessItemImage } from "../api/processing";
 import {
@@ -2293,6 +2295,9 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     true,
   );
 
+  const draftIdentity = await getAuthMe().catch(() => null);
+  const draftScope = draftIdentity?.editorDraftScope || '';
+  if (draftScope) await startDraftJournal().catch(() => {});
   const viewerOptions = commonViewerOptions(
     annotationBase,
     ScribeAnnotationAdapter,
@@ -2303,6 +2308,11 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       const mappedItemImageID =
         canvasImageRegistry.itemImageIdForCanvas(canvasID);
       return {
+        draftScope,
+        getEditorCharacters: async () => {
+          const contextId = await processingContextForItemImage(mappedItemImageID);
+          return contextId !== '0' ? (await getContext(contextId)).editorCharacters : [];
+        },
         contextId: processingContexts.get(mappedItemImageID) ?? "0",
         itemImageId: mappedItemImageID,
         windowId: EDITOR_WINDOW_ID,

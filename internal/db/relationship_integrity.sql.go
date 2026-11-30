@@ -120,6 +120,17 @@ FROM (
   WHERE child.updated_by_user_id IS NOT NULL AND editor_parent.id IS NULL
 
   UNION ALL
+  SELECT 'annotation_line_reviews.image', COUNT(*)
+  FROM annotation_line_reviews child
+  LEFT JOIN item_images image_parent
+    ON image_parent.id = child.item_image_id
+   AND image_parent.workspace_id = child.workspace_id
+  LEFT JOIN annotation_pages canonical_parent
+    ON canonical_parent.workspace_id = child.workspace_id
+   AND canonical_parent.item_image_id = child.item_image_id
+  WHERE image_parent.id IS NULL OR canonical_parent.item_image_id IS NULL
+
+  UNION ALL
   SELECT 'annotations.image', COUNT(*)
   FROM annotations child
   LEFT JOIN item_images image_parent

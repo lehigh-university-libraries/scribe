@@ -42,6 +42,7 @@ function normalizeSnapshot(snapshot) {
     throw new Error('The annotation service returned an invalid IIIF AnnotationPage');
   }
   return {
+    reviewedIds: Array.isArray(candidate.reviewedIds) ? candidate.reviewedIds.map(String) : [],
     correction: normalizeCorrection(candidate.correction),
     page: clone(/** @type {CanonicalIIIFAnnotationPage} */ (page)),
     revision: String(candidate.revision ?? ''),
@@ -95,6 +96,10 @@ export default class ScribeAnnotationAdapter {
       throw new Error(`ScribeAnnotationAdapter expects IIIF Presentation 3, got '${iiifPresentationVersion}'`);
     }
     this.user = user || 'Scribe User';
+    this.draftScope = runtime.draftScope || '';
+    this.getEditorCharacters = runtime.getEditorCharacters;
+    /** @type {string[]} */
+    this.reviewedIds = [];
     this.canvasId = canvasId;
     this.endpointUrl = endpointUrl;
     /** @type {ScribeAnnotationClient | null} */
@@ -189,7 +194,16 @@ export default class ScribeAnnotationAdapter {
     const client = this.requireClient('loadSnapshot');
     const itemImageId = this.requireItemImageId('loadSnapshot');
     this.snapshot = normalizeSnapshot(await client.getAnnotationPage(itemImageId));
+    this.reviewedIds = this.snapshot.reviewedIds || [];
     return clone(this.snapshot);
+  }
+
+  /** @param {string} revision @param {string[]} annotationIds @param {boolean} reviewed */
+  async setLineReview(revision, annotationIds, reviewed) {
+    const client = this.requireClient('setLineReview');
+    if (!client.setLineReview) throw new Error('Line review is unavailable.');
+    this.reviewedIds = await client.setLineReview(this.requireItemImageId('setLineReview'), revision, annotationIds, reviewed);
+    return this.reviewedIds;
   }
 
   /**
@@ -205,6 +219,7 @@ export default class ScribeAnnotationAdapter {
       stringifyIIIFJSON(page),
       String(expectedRevision || ''),
     ));
+    this.reviewedIds = this.snapshot.reviewedIds || [];
     return clone(this.snapshot);
   }
 

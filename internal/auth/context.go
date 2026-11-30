@@ -7,6 +7,7 @@ type contextKey string
 const principalContextKey contextKey = "scribe.principal"
 
 type Principal struct {
+	EditorDraftScope   string
 	UserID             uint64
 	Email              string
 	Name               string

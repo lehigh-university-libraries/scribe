@@ -3,6 +3,7 @@ import {
   annotationText,
   isLineAnnotation,
   isWordAnnotation,
+  transcriptRowsInPageOrder,
 } from '../utils/iiif';
 import type {
   EditOperationCounts,
@@ -72,6 +73,7 @@ export function emptyEditMetrics(): PageEditMetrics {
     linesAdded: 0,
     linesDeleted: 0,
     linesRetyped: 0,
+    linesReordered: 0,
     wordsAdded: 0,
     wordsDeleted: 0,
     wordsRetyped: 0,
@@ -95,6 +97,38 @@ export function pageEditMetrics(
   const base = itemsById(basePage);
   const draft = itemsById(draftPage);
   const ids = new Set([...base.keys(), ...draft.keys()]);
+  const rowIds = (page: IIIFAnnotationPage | null | undefined) => transcriptRowsInPageOrder(page)
+    .map((row) => row.lead?.id).filter((id): id is string => Boolean(id));
+  const baseRows = rowIds(basePage);
+  const draftRows = rowIds(draftPage);
+  const baseRowIds = new Set(baseRows);
+  const draftRowIds = new Set(draftRows);
+  const baseOrder = baseRows.filter((id) => draftRowIds.has(id));
+  const draftOrder = draftRows.filter((id) => baseRowIds.has(id));
+  const positions = new Map(baseOrder.map((id, index) => [id, index]));
+  const reordered = new Set(draftOrder);
+  // Minimum moved rows: all common rows except a longest increasing
+  // subsequence of their base positions. Binary-search tails keep this O(n log n).
+  const tails: number[] = [];
+  const tailIndices: number[] = [];
+  const predecessors: number[] = [];
+  for (const [index, id] of draftOrder.entries()) {
+    const value = positions.get(id)!;
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (tails[middle] < value) low = middle + 1;
+      else high = middle;
+    }
+    tails[low] = value;
+    predecessors[index] = low > 0 ? tailIndices[low - 1] : -1;
+    tailIndices[low] = index;
+  }
+  for (let index = tailIndices.at(-1) ?? -1; index >= 0; index = predecessors[index]) {
+    reordered.delete(draftOrder[index]);
+  }
+  metrics.linesReordered = reordered.size;
 
   for (const id of ids) {
     const before = base.get(id) || null;
@@ -116,7 +150,7 @@ export function pageEditMetrics(
     }
     if (!before || !after) continue;
 
-    let changed = false;
+    let changed = reordered.has(id);
     const beforeText = annotationText(before);
     const afterText = annotationText(after);
     if (beforeText !== afterText) {
@@ -151,6 +185,7 @@ export function formatEditMetrics(metrics: PageEditMetrics | null | undefined): 
   if (!metrics || editMetricsAreEmpty(metrics)) return 'no changes';
   const parts: string[] = [];
   if (metrics.wordsRetyped) parts.push(`${plural(metrics.wordsRetyped, 'word')} retyped`);
+  if (metrics.linesReordered) parts.push(`${plural(metrics.linesReordered, 'line')} reordered`);
   if (metrics.linesRetyped) parts.push(`${plural(metrics.linesRetyped, 'line')} retyped`);
   if (metrics.boxesMoved) parts.push(`${plural(metrics.boxesMoved, 'box', 'boxes')} moved`);
   if (metrics.boxesResized) parts.push(`${plural(metrics.boxesResized, 'box', 'boxes')} resized`);

@@ -1,3 +1,6 @@
+import { useDocumentEvent, editorBridgeEventDetail } from './useDocumentEvent';
+import { annotationConfidence } from '../editor/review';
+import { TranscriptPane } from './TranscriptPane';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
@@ -6,6 +9,7 @@ import {
   clampBBoxWithin,
   clientPointToImage,
   imageBoundsBBox,
+  imagePointToViewerElement,
   normalizeImageBBox,
   resizeBBoxFromHandle,
   translateBBox,
@@ -22,6 +26,7 @@ import {
   findEditorRowByAnnotationId,
   groupAnnotationsForEditor,
   transcriptRowsInPageOrder,
+  letterSpreadRegions,
   isLineAnnotation,
   isWordAnnotation,
   lineAnnotationForSelection,
@@ -62,10 +67,9 @@ const KEYBOARD_NUDGE_PX = 1;
 const KEYBOARD_NUDGE_LARGE_PX = 10;
 const TRANSCRIPT_PANE_MIN_WIDTH_PX = 260;
 const TRANSCRIPT_PANE_WIDTH_RATIO = 0.45;
-const TRANSCRIPT_ROW_MIN_HEIGHT_PX = 32;
+
 // Keep flowing transcript rows readable at every image zoom.
-export const TRANSCRIPT_FONT_FAMILY = '"IBM Plex Sans", "Helvetica Neue", sans-serif';
-export const TRANSCRIPT_FONT_SIZE_PX = 15;
+export { TRANSCRIPT_FONT_FAMILY, TRANSCRIPT_FONT_SIZE_PX } from './TranscriptPane';
 
 /** @typedef {import('../types/scribe').ImageBBox} Rect */
 /** @typedef {import('../types/scribe').IIIFAnnotation} IIIFAnnotation */
@@ -74,9 +78,9 @@ export const TRANSCRIPT_FONT_SIZE_PX = 15;
 /** @typedef {import('../types/scribe').ScribeOverlayMode} OverlayMode */
 /** @typedef {import('../types/scribe').ScribeFocusResizeHandleEventDetail} FocusResizeHandleEventDetail */
 /** @typedef {import('../editor/geometry').BBoxHandle} BBoxHandle */
-/** @typedef {{ annotationPage?: IIIFAnnotationPage, canvasId?: string, selectedAnnotationId?: string, focusedWordAnnotationId?: string, isBusy?: boolean, overlayMode?: OverlayMode, windowId?: string }} OverlayEditorState */
+/** @typedef {{ editorCharacters?: string[], reviewedIds?: string[], annotationPage?: IIIFAnnotationPage, canvasId?: string, selectedAnnotationId?: string, focusedWordAnnotationId?: string, isBusy?: boolean, overlayMode?: OverlayMode, windowId?: string }} OverlayEditorState */
 /** @typedef {{ currentTop: number, lineTop: number, pointerY: number, startY: number }} EditorDragState */
-/** @typedef {{ annotationId: string, containerBBox: Rect | null, currentClientX: number, currentClientY: number, handle: BBoxHandle | 'move', originalBBox: Rect, startClientX: number, startClientY: number }} BBoxDragState */
+/** @typedef {{ annotationId: string, containerBBox: Rect | null, currentClientX: number, currentClientY: number, handle: BBoxHandle | 'move', originalBBox: Rect, startClientX: number, startClientY: number, startImage: { x: number, y: number } }} BBoxDragState */
 /** @typedef {{ annotationId: string, isWord: boolean, overlayMode: OverlayMode, pointerId: number, x: number, y: number }} HitPressState */
 /** @typedef {{ annotation: IIIFAnnotation, attemptNumber: number, done: number, jobId: string, total: number }} TranscriptionSegment */
 /** @typedef {{ annotation: IIIFAnnotation, attemptNumber: number, done: number, jobId: string, total: number, text: string | null }} TranscriptionResult */
@@ -240,9 +244,12 @@ export function ScribeTextOverlayPlugin({
   windowId,
 }) {
   const [version, setVersion] = useState(0);
+  const [findText, setFindText] = useState('');
+  useEffect(() => setFindText(''), [canvasId]);
   const [editorState, setEditorState] = useState(/** @type {OverlayEditorState | null} */ (null));
   const [editorDock, setEditorDock] = useState('below');
   const [dragState, setDragState] = useState(/** @type {EditorDragState | null} */ (null));
+  const [fitRegionId, setFitRegionId] = useState('');
   const [bboxDragState, setBboxDragState] = useState(/** @type {BBoxDragState | null} */ (null));
   const [pendingFocusWordId, setPendingFocusWordId] = useState('');
   const [pendingResizeFocus, setPendingResizeFocus] = useState(
@@ -495,9 +502,9 @@ export function ScribeTextOverlayPlugin({
     /** @param {PointerEvent} event */
     const handleUp = (event) => {
       const {
-        annotationId, containerBBox, handle, originalBBox, startClientX, startClientY,
+        annotationId, containerBBox, handle, originalBBox, startImage,
       } = bboxDragState;
-      const startPt = screenToImagePoint(startClientX, startClientY);
+      const startPt = startImage;
       const endPt = screenToImagePoint(event.clientX, event.clientY);
       setBboxDragState(null);
       if (!startPt || !endPt) return;
@@ -515,9 +522,12 @@ export function ScribeTextOverlayPlugin({
         canvasId,
       );
     };
+    const cancel = () => setBboxDragState(null);
+    window.addEventListener('pointercancel', cancel);
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
     return () => {
+      window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
@@ -564,6 +574,27 @@ export function ScribeTextOverlayPlugin({
   }, [canvasId, windowId]);
 
   const activePage = editorState?.annotationPage || annotationPage;
+  useDocumentEvent('scribe:select-annotation', (event) => {
+    const detail = editorBridgeEventDetail(event);
+    if (detail.windowId !== windowId || detail.canvasId !== canvasId || detail.overlayMode !== 'transcript' || !detail.focusAnnotationId) return;
+    const row = groupAnnotationsForEditor(activePage).find((candidate) => candidate.fields.some((word) => word.id === detail.focusAnnotationId));
+    if (!row?.id) return;
+    let offset = 0;
+    for (const word of row.fields) {
+      const text = annotationText(word);
+      if (word.id === detail.focusAnnotationId) {
+        const start = offset;
+        requestAnimationFrame(() => {
+          const input = transcriptInputRefs.current.get(row.id || '');
+          input?.focus(); input?.setSelectionRange(start, start + text.length);
+        });
+        return;
+      }
+      offset += text.length + 1;
+    }
+  });
+  const imageSource = /** @type {{ id?: string, '@id'?: string } | undefined} */ (viewer?.world?.getItemAt(0)?.source);
+  const imageService = String(imageSource?.id || imageSource?.['@id'] || '');
   const activeSelectedAnnotationId = editorState?.selectedAnnotationId || selectedAnnotationId;
   const activeFocusedWordAnnotationId = editorState?.focusedWordAnnotationId || '';
   const overlayMode = editorState?.overlayMode || 'none';
@@ -575,6 +606,14 @@ export function ScribeTextOverlayPlugin({
   const canvasWidth = viewer?.canvas?.clientWidth || 0;
   const paneWidth = transcriptVisible ? transcriptPaneWidth(canvasWidth) : 0;
 
+  const spreadRegions = useMemo(() => letterSpreadRegions(activePage), [activePage]);
+  const regionToFit = fitRegionId === 'spread' ? null
+    : spreadRegions.find((region) => region.id === fitRegionId) || spreadRegions[0];
+  const fitBBox = regionToFit?.bbox;
+  const fitKey = fitBBox ? [fitBBox.x, fitBBox.y, fitBBox.w, fitBBox.h].join(',') : '';
+  useEffect(() => { setFitRegionId(''); }, [canvasId]);
+  // Row selection uses the existing ensure-visible pan, preserving manual zoom.
+
   // Fit the full page into the viewport's inner area when entering transcript
   // mode, loading a Canvas, or resizing. User pan/zoom does not trigger a fit.
   useEffect(() => {
@@ -583,7 +622,9 @@ export function ScribeTextOverlayPlugin({
       const width = viewer.canvas?.clientWidth || viewer.element?.clientWidth || 0;
       viewer.viewport.setMargins({ right: transcriptPaneWidth(width) });
       const image = viewer.world?.getItemCount() ? viewer.world.getItemAt(0) : null;
-      const bounds = image?.getBounds?.();
+      const bounds = fitBBox && image?.imageToViewportRectangle
+        ? image.imageToViewportRectangle(fitBBox.x, fitBBox.y, fitBBox.w, fitBBox.h)
+        : image?.getBounds?.();
       if (bounds) viewer.viewport.fitBounds(bounds, true);
       setVersion((value) => value + 1);
     };
@@ -596,7 +637,7 @@ export function ScribeTextOverlayPlugin({
       viewer.removeHandler('open', fit);
       viewer.viewport?.setMargins?.({});
     };
-  }, [canvasId, transcriptVisible, viewer]);
+  }, [canvasId, fitKey, transcriptVisible, viewer]);
 
   useEffect(() => {
     setEditorDock('below');
@@ -664,6 +705,7 @@ export function ScribeTextOverlayPlugin({
   const hitTargets = /** @type {OverlayLabel[]} */ (useMemo(() => {
     if (textOverlayVisible || editorIsBusy) return [];
     return visibleItems
+      .filter((annotation) => inlineEditorVisible || !isWordAnnotation(annotation))
       .map((annotation) => ({
         id: annotation?.id,
         isWord: isWordAnnotation(annotation),
@@ -671,11 +713,11 @@ export function ScribeTextOverlayPlugin({
         text: annotationText(annotation),
       }))
       .filter((item) => item.id && item.rect && item.rect.w > 4 && item.rect.h > 4);
-  }, [editorIsBusy, textOverlayVisible, viewer, visibleItems, version]));
+  }, [editorIsBusy, inlineEditorVisible, textOverlayVisible, viewer, visibleItems, version]));
 
   const granularityMarkers = /** @type {GranularityMarker[]} */ (useMemo(() => {
     if (overlayMode === 'none') return [];
-    return visibleItems
+    return visibleItems.filter((annotation) => inlineEditorVisible || !isWordAnnotation(annotation))
       .map((annotation) => ({
         granularity: isWordAnnotation(annotation) ? 'word' : 'line',
         id: annotation.id,
@@ -684,7 +726,7 @@ export function ScribeTextOverlayPlugin({
           || annotation.id === activeFocusedWordAnnotationId,
       }))
       .filter((marker) => marker.id && marker.rect && marker.rect.w > 4 && marker.rect.h > 4);
-  }, [activeFocusedWordAnnotationId, activeSelectedAnnotationId, overlayMode, viewer, visibleItems, version]));
+  }, [activeFocusedWordAnnotationId, activeSelectedAnnotationId, inlineEditorVisible, overlayMode, viewer, visibleItems, version]));
 
   const selectedDecoration = useMemo(() => {
     const items = Array.isArray(activePage?.items) ? activePage.items : [];
@@ -708,10 +750,10 @@ export function ScribeTextOverlayPlugin({
   // the selected line. Words stay inside their owning line; lines stay inside
   // the canonical image.
   const geometryTarget = /** @type {GeometryTarget | null} */ (useMemo(() => {
-    if (!inlineEditorVisible || !viewer) return null;
+    if ((!inlineEditorVisible && !transcriptVisible) || !viewer) return null;
     const items = Array.isArray(activePage?.items) ? activePage.items : [];
     const word = items.find((annotation) => annotation?.id === activeFocusedWordAnnotationId) || null;
-    if (word && isWordAnnotation(word)) {
+    if (inlineEditorVisible && word && isWordAnnotation(word)) {
       const rect = annotationRect(viewer, word);
       if (!rect) return null;
       const owner = selectedDecoration.lineAnnotation
@@ -733,7 +775,7 @@ export function ScribeTextOverlayPlugin({
       isWord: false,
       rect,
     };
-  }, [activeFocusedWordAnnotationId, activePage, inlineEditorVisible, selectedDecoration.lineAnnotation, viewer, version]));
+  }, [activeFocusedWordAnnotationId, activePage, inlineEditorVisible, transcriptVisible, selectedDecoration.lineAnnotation, viewer, version]));
 
   const transcriptRows = /** @type {TranscriptRow[]} */ (useMemo(() => {
     if (!transcriptVisible) return [];
@@ -943,7 +985,10 @@ export function ScribeTextOverlayPlugin({
     event.stopPropagation();
     event.preventDefault();
     if (editorIsBusy || !geometryTarget?.annotation?.id) return;
+    const startImage = screenToImagePoint(event.clientX, event.clientY);
+    if (!startImage) return;
     setBboxDragState({
+      startImage,
       annotationId: geometryTarget.annotation.id,
       containerBBox: geometryTarget.containerBBox,
       currentClientX: event.clientX,
@@ -1008,6 +1053,11 @@ export function ScribeTextOverlayPlugin({
         zIndex: 1200,
       }}
     >
+      {visibleItems.filter((annotation) => (annotationConfidence(annotation) ?? 1) < .8 || (findText && annotationText(annotation).includes(findText))).map((annotation) => {
+        const rect = annotationRect(viewer, annotation);
+        return rect ? <div key={`review-${annotation.id}`} aria-hidden="true" style={{ pointerEvents: 'none', position: 'absolute', left: rect.x, top: rect.y, width: rect.w, height: rect.h,
+          background: findText && annotationText(annotation).includes(findText) ? scribeTheme.selected : 'transparent', borderBottom: (annotationConfidence(annotation) ?? 1) < .8 ? '2px dotted currentColor' : undefined }} /> : null;
+      })}
       {hitTargets.map((target) => (
         <button
           aria-hidden="true"
@@ -1128,16 +1178,21 @@ export function ScribeTextOverlayPlugin({
       ) : null}
       {geometryTarget ? (() => {
         const tr = geometryTarget.rect;
-        const dragDx = bboxDragState ? (bboxDragState.currentClientX - bboxDragState.startClientX) : 0;
-        const dragDy = bboxDragState ? (bboxDragState.currentClientY - bboxDragState.startClientY) : 0;
-        const dragHandle = bboxDragState?.handle || '';
-        const moving = dragHandle === 'move';
-        const previewRect = bboxDragState ? {
-          x: tr.x + (moving || dragHandle.endsWith('w') ? dragDx : 0),
-          y: tr.y + (moving || dragHandle.startsWith('n') ? dragDy : 0),
-          w: Math.max(8, tr.w + (!moving && dragHandle.endsWith('e') ? dragDx : !moving && dragHandle.endsWith('w') ? -dragDx : 0)),
-          h: Math.max(8, tr.h + (!moving && dragHandle.startsWith('s') ? dragDy : !moving && dragHandle.startsWith('n') ? -dragDy : 0)),
-        } : { x: tr.x, y: tr.y, w: tr.w, h: tr.h };
+        let previewRect = { x: tr.x, y: tr.y, w: tr.w, h: tr.h };
+        if (bboxDragState) {
+          const end = screenToImagePoint(bboxDragState.currentClientX, bboxDragState.currentClientY);
+          if (end) {
+            const dx = end.x - bboxDragState.startImage.x;
+            const dy = end.y - bboxDragState.startImage.y;
+            const box = containBBox(bboxDragState.handle === 'move'
+              ? translateBBox(bboxDragState.originalBBox, dx, dy)
+              : resizeBBoxFromHandle(bboxDragState.originalBBox, bboxDragState.handle, dx, dy),
+            bboxDragState.containerBBox);
+            const top = imagePointToViewerElement(viewer, box.x, box.y);
+            const bottom = imagePointToViewerElement(viewer, box.x + box.w, box.y + box.h);
+            if (top && bottom) previewRect = { x: top.x, y: top.y, w: bottom.x - top.x, h: bottom.y - top.y };
+          }
+        }
         const targetKind = geometryTarget.isWord ? 'word' : 'line';
         const targetText = annotationText(geometryTarget.annotation) || 'empty text';
         const accent = geometryTarget.isWord ? scribeTheme.word : scribeTheme.line;
@@ -1185,7 +1240,7 @@ export function ScribeTextOverlayPlugin({
                 boxShadow: `0 4px 10px ${scribeTheme.shadowSoft}`,
                 boxSizing: 'border-box',
                 color: accent,
-                cursor: moving ? 'grabbing' : 'grab',
+                cursor: bboxDragState?.handle === 'move' ? 'grabbing' : 'grab',
                 display: 'flex',
                 fontSize: 11,
                 fontWeight: 800,
@@ -1416,6 +1471,7 @@ export function ScribeTextOverlayPlugin({
                   event.stopPropagation();
                   event.nativeEvent.stopPropagation();
                 }}
+                onBlur={() => document.dispatchEvent(new CustomEvent('scribe:end-typing', { detail: { canvasId, windowId } }))}
                 onFocus={() => {
                   if (!word.annotationId) return;
                   setPendingFocusWordId('');
@@ -1449,8 +1505,8 @@ export function ScribeTextOverlayPlugin({
                   }
                   if (event.key === 'Enter' && !(event.metaKey || event.ctrlKey)) {
                     event.preventDefault();
-                    document.dispatchEvent(new CustomEvent('scribe:inline-save', {
-                      detail: { canvasId, windowId },
+                    document.dispatchEvent(new CustomEvent('scribe:inline-step-selection', {
+                      detail: { canvasId, windowId, direction: 1 },
                     }));
                   }
                 }}
@@ -1546,8 +1602,8 @@ export function ScribeTextOverlayPlugin({
                     }
                     if (event.key === 'Enter' && !(event.metaKey || event.ctrlKey)) {
                       event.preventDefault();
-                      document.dispatchEvent(new CustomEvent('scribe:inline-save', {
-                        detail: { canvasId, windowId },
+                      document.dispatchEvent(new CustomEvent('scribe:inline-step-selection', {
+                        detail: { canvasId, windowId, direction: 1 },
                       }));
                     }
                   }}
@@ -1575,115 +1631,13 @@ export function ScribeTextOverlayPlugin({
         </div>
       ) : null}
       {transcriptVisible ? (
-        <section
-          aria-label="Transcript"
-          data-scribe-interactive="true"
-          data-scribe-transcript-pane="true"
-          style={{
-            background: scribeTheme.surface,
-            borderLeft: `1px solid ${scribeTheme.border}`,
-            boxShadow: `-8px 0 20px ${scribeTheme.shadowSoft}`,
-            boxSizing: 'border-box',
-            height: '100%',
-            overflowY: 'auto',
-            pointerEvents: 'auto',
-            position: 'absolute',
-            right: 0,
-            top: 0,
-            width: paneWidth,
-            zIndex: 210,
-          }}
-        >
-          {transcriptRows.length === 0 ? (
-            <p
-              style={{
-                color: scribeTheme.mutedForeground,
-                fontFamily: '"IBM Plex Sans", "Helvetica Neue", sans-serif',
-                fontSize: 13,
-                margin: 0,
-                padding: 16,
-              }}
-            >
-              No transcribed lines on this page.
-            </p>
-          ) : null}
-          {transcriptRows.map((row, index) => {
-            const rowHeight = TRANSCRIPT_ROW_MIN_HEIGHT_PX;
-            return (
-              <input
-                aria-label={`Transcript line ${index + 1}: ${row.text || 'empty text'}`}
-                data-scribe-transcript-row={row.id}
-                disabled={editorIsBusy}
-                key={row.id}
-                ref={(node) => {
-                  if (node) transcriptInputRefs.current.set(row.id, node);
-                  else transcriptInputRefs.current.delete(row.id);
-                }}
-                value={row.text}
-                onFocus={() => {
-                  if (row.selected) return;
-                  dispatchOverlaySelection({ id: row.id, isWord: false }, windowId, canvasId, 'transcript');
-                }}
-                onChange={(event) => {
-                  if (editorIsBusy) return;
-                  document.dispatchEvent(new CustomEvent('scribe:inline-change-text', {
-                    detail: {
-                      annotationId: row.id,
-                      canvasId,
-                      selectionStart: event.target.selectionStart,
-                      text: event.target.value,
-                      windowId,
-                    },
-                  }));
-                }}
-                onKeyDown={(event) => {
-                  if (editorIsBusy) return;
-                  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                    event.preventDefault();
-                    document.dispatchEvent(new CustomEvent('scribe:inline-save', {
-                      detail: { canvasId, windowId },
-                    }));
-                    return;
-                  }
-                  if (event.key === 'Enter' || event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    focusTranscriptRow(index, 1);
-                    return;
-                  }
-                  if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    focusTranscriptRow(index, -1);
-                    return;
-                  }
-                  if (event.key === 'Tab') {
-                    event.preventDefault();
-                    focusTranscriptRow(index, event.shiftKey ? -1 : 1);
-                  }
-                }}
-                style={{
-                  background: row.selected ? scribeTheme.selected : 'transparent',
-                  border: 0,
-                  borderBottom: `1px solid ${scribeTheme.border}`,
-                  borderLeft: `3px solid ${row.selected ? scribeTheme.word : 'transparent'}`,
-                  boxSizing: 'border-box',
-                  color: row.selected ? scribeTheme.selectedForeground : scribeTheme.foreground,
-                  fontFamily: TRANSCRIPT_FONT_FAMILY,
-                  fontSize: `${TRANSCRIPT_FONT_SIZE_PX}px`,
-                  fontWeight: 500,
-                  height: `${rowHeight}px`,
-                  left: 0,
-                  lineHeight: 1.1,
-                  margin: 0,
-                  outline: 'none',
-                  padding: '0 10px',
-                  display: 'block',
-                  position: 'relative',
-                  width: '100%',
-                }}
-              />
-            );
-          })}
-        </section>
+        <TranscriptPane key={canvasId} canvasId={canvasId} windowId={windowId} transcriptRows={transcriptRows}
+          onFindChange={setFindText}
+          imageService={/^https?:\/\//.test(imageService) ? imageService : ''}
+          reviewedIds={editorState?.reviewedIds || []} characters={editorState?.editorCharacters || []}
+          paneWidth={paneWidth} editorIsBusy={editorIsBusy} transcriptInputRefs={transcriptInputRefs}
+          focusTranscriptRow={focusTranscriptRow} regions={spreadRegions} fitRegionId={fitRegionId}
+          onFitRegion={setFitRegionId} page={activePage} />
       ) : null}
       {outlineRects.map(({ id, rect }) => (
         <div

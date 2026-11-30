@@ -40,6 +40,8 @@ type Context struct {
 	SystemPrompt          string   `protobuf:"bytes,11,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
 	CreatedAt             string   `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt             string   `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// Read-only editor palette derived from registered provider/model capabilities.
+	EditorCharacters []string `protobuf:"bytes,18,rep,name=editor_characters,json=editorCharacters,proto3" json:"editor_characters,omitempty"`
 	// Segmentation evaluation policy; registered by htr's profile registry.
 	DocumentType  string `protobuf:"bytes,17,opt,name=document_type,json=documentType,proto3" json:"document_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -158,6 +160,13 @@ func (x *Context) GetUpdatedAt() string {
 		return x.UpdatedAt
 	}
 	return ""
+}
+
+func (x *Context) GetEditorCharacters() []string {
+	if x != nil {
+		return x.EditorCharacters
+	}
+	return nil
 }
 
 func (x *Context) GetDocumentType() string {
@@ -1641,7 +1650,7 @@ var File_scribe_v1_context_proto protoreflect.FileDescriptor
 
 const file_scribe_v1_context_proto_rawDesc = "" +
 	"\n" +
-	"\x17scribe/v1/context.proto\x12\tscribe.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fscribe/v1/options/v1/auth.proto\"\xb5\x06\n" +
+	"\x17scribe/v1/context.proto\x12\tscribe.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fscribe/v1/options/v1/auth.proto\"\xe2\x06\n" +
 	"\aContext\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\x04R\x06userId\x12'\n" +
@@ -1658,7 +1667,8 @@ const file_scribe_v1_context_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\r \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x0e \x01(\tR\tupdatedAt\x12H\n" +
+	"updated_at\x18\x0e \x01(\tR\tupdatedAt\x12+\n" +
+	"\x11editor_characters\x18\x12 \x03(\tR\x10editorCharacters\x12H\n" +
 	"\rdocument_type\x18\x11 \x01(\tB#\xbaH \xc8\x01\x01r\x1b\x18@2\x17^[a-z][a-z0-9_-]{0,63}$R\fdocumentTypeB\x0e\n" +
 	"\f_temperatureJ\x04\b\a\x10\bJ\x04\b\f\x10\rJ\x04\b\x0f\x10\x10J\x04\b\x10\x10\x11R\x13image_preprocessorsR\x15post_processing_stepsR\x16transcription_base_urlR\x16transcription_audience\"\x89\x01\n" +
 	"\x0fModelDescriptor\x12\x0e\n" +

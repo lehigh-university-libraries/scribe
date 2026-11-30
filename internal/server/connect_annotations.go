@@ -28,14 +28,37 @@ func (h *Handler) GetAnnotationPage(ctx context.Context, req *scribev1.GetAnnota
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, "load ground truth marker failed").WithCause(err)
 	}
+	reviewed, err := h.annotations.ReviewedLineIDs(ctx, page)
+	if err != nil {
+		return nil, annotationConnectError(err)
+	}
 	return &scribev1.GetAnnotationPageResponse{
-		GroundTruth:        marked,
-		ItemImageId:        page.ItemImageID,
-		CanvasUri:          page.CanvasURI,
-		AnnotationPageJson: page.Payload,
-		Revision:           page.Revision,
-		UpdatedAt:          page.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ReviewedAnnotationIds: reviewed,
+		GroundTruth:           marked,
+		ItemImageId:           page.ItemImageID,
+		CanvasUri:             page.CanvasURI,
+		AnnotationPageJson:    page.Payload,
+		Revision:              page.Revision,
+		UpdatedAt:             page.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}, nil
+}
+
+func (h *Handler) SetLineReview(ctx context.Context, req *scribev1.SetLineReviewRequest) (*scribev1.SetLineReviewResponse, error) {
+	if _, err := h.itemImageForRequest(ctx, req.GetItemImageId()); err != nil {
+		return nil, annotationConnectError(err)
+	}
+	if err := h.annotations.SetLineReview(ctx, h.currentWorkspaceID(ctx), req.GetItemImageId(), req.GetExpectedRevision(), req.GetAnnotationIds(), req.GetReviewed()); err != nil {
+		return nil, annotationConnectError(err)
+	}
+	page, err := h.currentAnnotationPage(ctx, req.GetItemImageId())
+	if err != nil {
+		return nil, annotationConnectError(err)
+	}
+	ids, err := h.annotations.ReviewedLineIDs(ctx, page)
+	if err != nil {
+		return nil, annotationConnectError(err)
+	}
+	return &scribev1.SetLineReviewResponse{ReviewedAnnotationIds: ids}, nil
 }
 
 func (h *Handler) SaveAnnotationPage(ctx context.Context, req *scribev1.SaveAnnotationPageRequest) (*scribev1.SaveAnnotationPageResponse, error) {
@@ -48,13 +71,18 @@ func (h *Handler) SaveAnnotationPage(ctx context.Context, req *scribev1.SaveAnno
 	if err != nil {
 		return nil, annotationConnectError(err)
 	}
+	reviewed, err := h.annotations.ReviewedLineIDs(ctx, page)
+	if err != nil {
+		return nil, annotationConnectError(err)
+	}
 	return &scribev1.SaveAnnotationPageResponse{
-		ItemImageId:        page.ItemImageID,
-		CanvasUri:          page.CanvasURI,
-		AnnotationPageJson: page.Payload,
-		Revision:           page.Revision,
-		UpdatedAt:          page.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		Correction:         annotationCorrectionMetricResponse(metric),
+		ReviewedAnnotationIds: reviewed,
+		ItemImageId:           page.ItemImageID,
+		CanvasUri:             page.CanvasURI,
+		AnnotationPageJson:    page.Payload,
+		Revision:              page.Revision,
+		UpdatedAt:             page.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		Correction:            annotationCorrectionMetricResponse(metric),
 	}, nil
 }
 

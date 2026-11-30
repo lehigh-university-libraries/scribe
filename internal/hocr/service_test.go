@@ -3,8 +3,11 @@ package hocr
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lehigh-university-libraries/htr/pkg/ocrpage"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
 	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/worddetection"
@@ -538,5 +542,78 @@ func TestProviderPromptEchoIsRejectedBeforeTranscriptionOrAudit(t *testing.T) {
 		if err != nil || text != response {
 			t.Fatalf("legitimate text rejected: %q %v", text, err)
 		}
+	}
+}
+
+func TestSegmentImageWithContextAppliesOnlyLetterSpreadLayout(t *testing.T) {
+	var lines []ocrpage.Line
+	for i := 0; i < 3; i++ {
+		for _, x := range []int{100, 1150} {
+			lines = append(lines, ocrpage.Line{ID: fmt.Sprintf("line-%d-%d", x, i), Text: "text", Box: ocrpage.Rect{X1: x, Y1: 100 + i*100, X2: x + 750, Y2: 150 + i*100}})
+		}
+	}
+	providerPage := ocrpage.FromLines(2000, 1400, lines)
+	providerPage.Regions[0].Type = ocrpage.RegionHeading
+	providerPage.Provenance.Provider = "fixture"
+	requestedProfiles := make(chan string, 3)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/segment" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() {
+			if err := r.MultipartForm.RemoveAll(); err != nil {
+				t.Error(err)
+			}
+		}()
+		var hints struct {
+			DocumentType string `json:"documentType"`
+		}
+		if err := json.Unmarshal([]byte(r.FormValue("hints")), &hints); err != nil {
+			t.Error(err)
+		}
+		requestedProfiles <- hints.DocumentType
+		raw, err := ocrpage.WriteJSON(providerPage)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = w.Write(raw)
+	}))
+	defer endpoint.Close()
+	old := config.Get()
+	config.Init(config.Runtime{Config: config.Config{LLM: config.LLMConfig{SegmentationModel: "scribe"}, Segmentation: config.ServiceEndpointConfig{URL: endpoint.URL, Models: []string{"scribe"}}}})
+	t.Cleanup(func() { config.Init(old) })
+	path := t.TempDir() + "/page.png"
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 2000, 1400))); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"letter", "generic", "manuscript"} {
+		t.Run(profile, func(t *testing.T) {
+			got, _, err := NewService().SegmentImageWithContext(context.Background(), path, ProcessingContext{SegmentationModel: "scribe", DocumentType: profile})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requestedProfile := <-requestedProfiles; requestedProfile != profile {
+				t.Fatalf("wrong segmentation hint: %q", requestedProfile)
+			}
+			if profile == "letter" {
+				if len(got.Regions) != 2 || got.Regions[0].ID != "letter-page-1" || got.Lines()[1].ID != "line-100-1" {
+					t.Fatalf("letter layout not applied: %#v", got)
+				}
+			} else if !reflect.DeepEqual(got.Regions, providerPage.Regions) {
+				t.Fatal("non-letter provider regions changed")
+			}
+		})
 	}
 }

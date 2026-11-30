@@ -25,6 +25,9 @@ export function useDocumentEvent(eventName, handler) {
  * @property {boolean} [active]
  * @property {import('../types/scribe').IIIFAnnotation} [annotation]
  * @property {string} [annotationId]
+ * @property {string[]} [annotationIds]
+ * @property {string} [targetId]
+ * @property {boolean} [after]
  * @property {import('../types/scribe').ImageBBox} [bbox]
  * @property {import('../types/scribe').ImageBBox} [bounds]
  * @property {number} [direction]
@@ -40,6 +43,8 @@ export function useDocumentEvent(eventName, handler) {
  * @property {(result: import('../types/scribe').DraftMutationResponse) => void} [respond]
  * @property {number | null} [selectionStart]
  * @property {string} [text]
+ * @property {string} [find]
+ * @property {string} [replacement]
  * @property {string} [canvasId]
  * @property {string} [windowId]
  */

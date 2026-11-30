@@ -253,6 +253,33 @@ func (q *Queries) DeleteItemImagesForItemResourceGraph(ctx context.Context, arg 
 	return err
 }
 
+const deleteLineReviewsForItemResourceGraph = `-- name: DeleteLineReviewsForItemResourceGraph :exec
+DELETE review
+FROM annotation_line_reviews review
+JOIN item_images target ON target.id = review.item_image_id
+WHERE target.workspace_id = ?
+  AND target.item_id = ?
+  AND (? = 0 OR target.id = ?)
+  AND review.workspace_id = ?
+`
+
+type DeleteLineReviewsForItemResourceGraphParams struct {
+	WorkspaceID uint64 `json:"workspace_id"`
+	ItemID      string `json:"item_id"`
+	ItemImageID uint64 `json:"item_image_id"`
+}
+
+func (q *Queries) DeleteLineReviewsForItemResourceGraph(ctx context.Context, arg DeleteLineReviewsForItemResourceGraphParams) error {
+	_, err := q.db.ExecContext(ctx, deleteLineReviewsForItemResourceGraph,
+		arg.WorkspaceID,
+		arg.ItemID,
+		arg.ItemImageID,
+		arg.ItemImageID,
+		arg.WorkspaceID,
+	)
+	return err
+}
+
 const deleteOCRRunsForItemResourceGraph = `-- name: DeleteOCRRunsForItemResourceGraph :exec
 DELETE run
 FROM ocr_runs run

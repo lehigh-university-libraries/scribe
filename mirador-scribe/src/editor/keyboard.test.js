@@ -20,7 +20,7 @@ describe('editor keyboard routing', () => {
     const textarea = document.createElement('textarea');
     expect(editorKeyboardCommand({ ctrlKey: true, key: 'Backspace', target: textarea })).toBeNull();
     expect(editorKeyboardCommand({ key: 'Delete', target: textarea })).toBeNull();
-    expect(editorKeyboardCommand({ ctrlKey: true, key: 'z', target: textarea })).toBeNull();
+    expect(editorKeyboardCommand({ ctrlKey: true, key: 'z', target: textarea })).toBe('undo');
     expect(editorKeyboardCommand({ ctrlKey: true, key: 's', target: textarea })).toBe('save');
   });
 

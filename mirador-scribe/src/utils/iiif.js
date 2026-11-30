@@ -394,15 +394,26 @@ export function selectionAfterPageTransform(beforePage, afterPage, selectedIds =
   const reference = bboxUnion(selected);
   if (!reference) return sortedAnnotations(afterPage)[0]?.id || '';
   const preferredGranularity = annotationGranularity(selected[0]);
+  if (preferredGranularity === 'word') {
+    const row = findEditorRowByAnnotationId(beforePage, selected[0]?.id || '');
+    const words = row?.fields || [];
+    const index = words.findIndex((word) => word.id === selected[0]?.id);
+    const neighbours = [...words.slice(0, index).reverse(), ...words.slice(index + 1)];
+    const neighbour = neighbours.find((word) => afterItems.some((item) => item.id === word.id));
+    if (neighbour?.id) return neighbour.id;
+    if (row?.lead && isLineAnnotation(row.lead)
+      && afterItems.some((item) => item.id === row.lead.id)) return row.lead.id || '';
+  }
   const beforeById = new Map(beforeItems.map((annotation) => [annotation?.id, annotation]));
   const changed = afterItems.filter((annotation) => {
     const previous = beforeById.get(annotation?.id);
     return !previous || !jsonValuesEqual(previous, annotation);
   });
   const sameGranularity = changed.filter((annotation) => annotationGranularity(annotation) === preferredGranularity);
-  const candidates = sameGranularity.length > 0
-    ? sameGranularity
-    : (changed.length > 0 ? changed : afterItems);
+  const selectable = afterItems.filter((annotation) => isLineAnnotation(annotation)
+    || isWordAnnotation(annotation));
+  const sameKind = selectable.filter((annotation) => annotationGranularity(annotation) === preferredGranularity);
+  const candidates = sameGranularity.length > 0 ? sameGranularity : (sameKind.length > 0 ? sameKind : selectable);
 
   return [...candidates].sort((left, right) => {
     const leftDistance = bboxDistance(reference, annotationBBox(left));
@@ -617,8 +628,12 @@ export function groupAnnotationsForEditor(page) {
   const fieldsByLine = Array.from({ length: lines.length }, () => []);
   /** @type {IIIFAnnotation[]} */
   const looseWords = [];
+  const lineOrders = new Map(lines.map((line, order) => [line.id, order]));
   for (const word of wordEntries) {
-    const lineOrder = Math.min(tallLineOrders[word.order], shortLineOrders[word.order]);
+    const parents = Array.isArray(word.annotation.partOf) ? word.annotation.partOf : (word.annotation.partOf ? [word.annotation.partOf] : []);
+    const parent = parents.find((value) => value?.type === 'Annotation' && lineOrders.has(value.id));
+    const explicitOrder = parent ? lineOrders.get(parent.id) : undefined;
+    const lineOrder = explicitOrder ?? Math.min(tallLineOrders[word.order], shortLineOrders[word.order]);
     if (Number.isFinite(lineOrder)) fieldsByLine[lineOrder].push(word.annotation);
     else looseWords.push(word.annotation);
   }
@@ -688,10 +703,8 @@ export function rowText(row) {
 export function lineAnnotationForSelection(page, annotation) {
   if (!page || !annotation) return null;
   if (isLineAnnotation(annotation)) return annotation;
-  const items = Array.isArray(page?.items) ? page.items : [];
-  return items.find((candidate) => (
-    isLineAnnotation(candidate) && annotationsShareLine(candidate, annotation)
-  )) || null;
+  const row = findEditorRowByAnnotationId(page, annotation.id || '');
+  return row?.lead && isLineAnnotation(row.lead) ? row.lead : null;
 }
 
 /** @param {EditorRow | null | undefined} row @returns {string} */
@@ -840,6 +853,10 @@ export function updateAnnotationBBox(annotation, { x, y, w, h }) {
 /** @param {IIIFAnnotation} annotation @param {string} text @returns {IIIFAnnotation} */
 export function updateAnnotationText(annotation, text) {
   const next = structuredClone(annotation);
+  const bodies = Array.isArray(next.body) ? next.body : next.body && typeof next.body === 'object' ? [next.body] : [];
+  for (const body of bodies) {
+    if (body.value !== text) delete body['https://github.com/lehigh-university-libraries/scribe/ns#confidence'];
+  }
   const replacement = {
     format: 'text/plain',
     purpose: 'supplementing',
@@ -976,4 +993,81 @@ export function transcriptRowsInPageOrder(page) {
     (positions.get(left.lead?.id || left.id) ?? Number.MAX_SAFE_INTEGER)
       - (positions.get(right.lead?.id || right.id) ?? Number.MAX_SAFE_INTEGER)
   ));
+}
+
+/** Transform a line and its owned words in one draft history entry.
+ * @param {IIIFAnnotationPage} page @param {string} annotationId @param {ImageBBox} bbox
+ * @returns {IIIFAnnotationPage}
+ */
+export function transformAnnotationWithWords(page, annotationId, bbox) {
+  const annotation = page.items.find((item) => item.id === annotationId);
+  if (!annotation) return page;
+  const before = annotationBBox(annotation);
+  const row = isLineAnnotation(annotation) ? findEditorRowByAnnotationId(page, annotationId) : null;
+  const words = new Set(row?.granularity === 'word' ? row.fields.map((word) => word.id) : []);
+  return { ...page, items: page.items.map((item) => {
+    if (item.id === annotationId) return updateAnnotationBBox(item, bbox);
+    if (!words.has(item.id)) return item;
+    const word = annotationBBox(item);
+    return updateAnnotationBBox(item, {
+      x: bbox.x + (word.x - before.x) * bbox.w / before.w,
+      y: bbox.y + (word.y - before.y) * bbox.h / before.h,
+      w: Math.max(1, Math.round(bbox.x + (word.x + word.w - before.x) * bbox.w / before.w) - Math.round(bbox.x + (word.x - before.x) * bbox.w / before.w)),
+      h: Math.max(1, Math.round(bbox.y + (word.y + word.h - before.y) * bbox.h / before.h) - Math.round(bbox.y + (word.y - before.y) * bbox.h / before.h)),
+    });
+  }) };
+}
+
+/** Reorder line/word bundles while preserving unrelated page items.
+ * @param {IIIFAnnotationPage} page @param {string[]} ids @param {string} targetId @param {boolean} [after]
+ * @returns {IIIFAnnotationPage}
+ */
+export function reorderTranscriptLines(page, ids, targetId, after = false) {
+  const rows = transcriptRowsInPageOrder(page);
+  const selected = rows.filter((row) => ids.includes(row.id || ''));
+  if (!selected.length || ids.includes(targetId) || !rows.some((row) => row.id === targetId)) return page;
+  const regions = letterSpreadRegions(page);
+  if (regions.length === 2) {
+    const owner = (/** @type {IIIFAnnotation | undefined} */ annotation) => spreadRegionForBBox(regions, annotationBBox(annotation))?.id;
+    const target = rows.find((row) => row.id === targetId);
+    if (selected.some((row) => owner(row.lead) !== owner(target?.lead))) return page;
+  }
+  const remaining = rows.filter((row) => !ids.includes(row.id || ''));
+  const index = remaining.findIndex((row) => row.id === targetId) + (after ? 1 : 0);
+  const ordered = [...remaining.slice(0, index), ...selected, ...remaining.slice(index)];
+  if (rows.every((row, position) => row.id === ordered[position].id)) return page;
+  const wordIds = new Set(rows.flatMap((row) => row.fields.filter(isWordAnnotation).map((word) => word.id)));
+  const rowIds = new Set(rows.map((row) => row.lead?.id));
+  let lineIndex = 0;
+  const items = page.items.flatMap((item) => {
+    if (rowIds.has(item.id)) {
+      const row = ordered[lineIndex++];
+      return /** @type {IIIFAnnotation[]} */ ([row.lead, ...row.fields.filter((field) => field.id !== row.lead?.id)]);
+    }
+    return wordIds.has(item.id) ? [] : [item];
+  });
+  return { ...page, items };
+}
+
+/** @typedef {{ id: string, label: string, bbox: ImageBBox }} SpreadRegion */
+/** Spread labels are annotation metadata, never OCR body text.
+ * @param {IIIFAnnotationPage | null | undefined} page @returns {SpreadRegion[]}
+ */
+export function letterSpreadRegions(page) {
+  const regions = (page?.items || []).flatMap((annotation) => {
+    if (annotation.textGranularity !== 'block' || !annotation.id) return [];
+    const label = /** @type {Record<string, unknown> | undefined} */ (annotation.label);
+    const values = label && typeof label === 'object' ? label.none : null;
+    if (!Array.isArray(values) || values.length !== 1 || !['Page 1', 'Page 2'].includes(values[0])) return [];
+    return [{ id: annotation.id, label: String(values[0]), bbox: annotationBBox(annotation) }];
+  });
+  return regions.length === 2 && new Set(regions.map((region) => region.label)).size === 2
+    ? regions.sort((left, right) => left.label.localeCompare(right.label)) : [];
+}
+
+/** Match the detector's left-edge rule, including boxes moved across the fold.
+ * @param {SpreadRegion[]} regions @param {ImageBBox} bbox @returns {SpreadRegion | undefined}
+ */
+export function spreadRegionForBBox(regions, bbox) {
+  return regions.find((region) => bbox.x >= region.bbox.x && bbox.x < region.bbox.x + region.bbox.w);
 }

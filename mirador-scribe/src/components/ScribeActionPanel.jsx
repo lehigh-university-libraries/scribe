@@ -1,4 +1,4 @@
-import { startTransition } from 'react';
+import { startTransition, useState } from 'react';
 import PropTypes from 'prop-types';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutlineOutlined';
@@ -253,6 +253,15 @@ export const shortcutLegendEntries = Object.freeze([
   { key: 'W', label: 'New word' },
   { key: 'Tab', label: 'Next row' },
   { key: 'Shift+Tab', label: 'Prev row' },
+  { key: 'Enter / ↑ / ↓', label: 'Move between transcript rows' },
+  { key: 'Alt+↑ / ↓', label: 'Reorder line' },
+  { key: 'Alt+PageDown / PageUp', label: 'Next / previous page' },
+  { key: 'F8 / Shift+F8', label: 'Next / previous doubtful word' },
+  { key: '?', label: 'Shortcut sheet' },
+  { key: `${mod}+F`, label: 'Find in transcript' },
+  { key: `${mod}+.`, label: 'Special characters' },
+  { key: `${mod}+Enter`, label: 'Mark line reviewed' },
+  { key: `${mod}+Shift+Enter`, label: 'Review page and continue' },
   { key: 'Arrows', label: 'Nudge box' },
   { key: 'Delete', label: 'Delete selection' },
   { key: `${mod}+S`, label: 'Save' },
@@ -265,12 +274,13 @@ export const shortcutLegendEntries = Object.freeze([
   { key: 'Alt+P', label: 'Publish' },
 ]);
 
-function ShortcutLegend() {
+/** @param {{ expanded?: boolean }} props */
+export function ShortcutLegend({ expanded = false }) {
   return (
     <Box
       aria-label="Keyboard shortcuts"
       component="ul"
-      sx={shortcutLegendSx}
+      sx={expanded ? { ...shortcutLegendSx, '@media (max-height: 500px)': { display: 'grid' } } : shortcutLegendSx}
     >
       {shortcutLegendEntries.map((shortcut) => (
         <Box
@@ -337,8 +347,8 @@ ToolbarAction.propTypes = {
   variant: PropTypes.oneOf(['contained', 'outlined', 'text']),
 };
 
-/** @param {{ disabled: boolean, onSelect: (mode: OverlayMode) => void, value: OverlayMode }} props */
-function OverlayModeSwitch({ disabled, onSelect, value }) {
+/** @param {{ disabled: boolean, onSelect: (mode: OverlayMode) => void, value: OverlayMode, advanced?: boolean }} props */
+function OverlayModeSwitch({ disabled, onSelect, value, advanced = false }) {
   return (
     <ToggleButtonGroup
       aria-label="Overlay mode"
@@ -367,7 +377,7 @@ function OverlayModeSwitch({ disabled, onSelect, value }) {
         },
       }}
     >
-      {overlayModeOptions.map((option) => (
+      {overlayModeOptions.filter((option) => advanced || !['edit', 'outline'].includes(option.mode)).map((option) => (
         <Tooltip key={option.mode} placement="top" title={option.description}>
           <ToggleButton
             aria-label={`${option.label} overlay`}
@@ -387,6 +397,7 @@ function OverlayModeSwitch({ disabled, onSelect, value }) {
 }
 
 OverlayModeSwitch.propTypes = {
+  advanced: PropTypes.bool,
   disabled: PropTypes.bool.isRequired,
   onSelect: PropTypes.func.isRequired,
   value: PropTypes.oneOf(['none', 'read', 'edit', 'outline', 'transcript']).isRequired,
@@ -425,6 +436,10 @@ export default function ScribeActionPanel({
   windowId,
 }) {
   const { t } = useTranslation();
+  const [advanced, setAdvanced] = useState(() => {
+    try { return localStorage.getItem('scribe:advanced-editor') === 'true'; } catch { return false; }
+  });
+  const showAdvanced = advanced || overlayMode === 'edit' || overlayMode === 'outline';
   const hasSelection = Boolean(selectedAnnotation?.id);
   const hasPageContent = annotations.length > 0;
   const deleteLabel = deleteTarget ? `Delete ${deleteTarget.granularity}` : 'Delete';
@@ -477,7 +492,14 @@ export default function ScribeActionPanel({
                     disabled={isBusy}
                     onSelect={onSelectOverlayMode}
                     value={overlayMode}
+                    advanced={showAdvanced}
                   />
+                  <Button aria-pressed={showAdvanced} disabled={isBusy} size="small" onClick={() => {
+                    const next = !showAdvanced;
+                    setAdvanced(next);
+                    try { localStorage.setItem('scribe:advanced-editor', String(next)); } catch { /* Optional preference. */ }
+                    if (!next && (overlayMode === 'edit' || overlayMode === 'outline')) onSelectOverlayMode('transcript');
+                  }}>Advanced</Button>
                   <ToolbarAction
                     title={t('scribeEditorCreateLine')}
                     label="Draw line"
@@ -530,6 +552,7 @@ export default function ScribeActionPanel({
                   Text and page actions
                 </Typography>
                 <Stack aria-label="Text and page actions" direction="row" sx={{ flexWrap: "wrap" }} role="group" useFlexGap spacing={0.5}>
+                  {showAdvanced ? <>
                   <ToolbarAction
                     title={t('scribeEditorSplitWords')}
                     label="Split to words"
@@ -553,6 +576,7 @@ export default function ScribeActionPanel({
                     disabled={isBusy || !structuralEdits.canChooseWords}
                     onClick={structuralEdits.openJoinWords}
                   />
+                  </> : null}
                   <ToolbarAction
                     title={t('scribeEditorSplitLine')}
                     label="Split line"

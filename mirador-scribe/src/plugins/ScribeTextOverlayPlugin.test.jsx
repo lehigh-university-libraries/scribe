@@ -364,12 +364,13 @@ async function renderOverlay(items, mountedViewer) {
 }
 
 describe('ScribeTextOverlayPlugin interaction', () => {
-  it('selects a word from a click while the overlay is off and ignores a drag', async () => {
+  it('selects a word in Advanced edit mode and ignores a drag', async () => {
     const selections = [];
     const handleSelect = (event) => selections.push(event.detail);
     document.addEventListener('scribe:select-annotation', handleSelect);
     await renderOverlay([textLine('line-1', '20,30,240,24', 'alpha beta'), word()], viewer());
 
+    await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', { detail: { canvasId, windowId, overlayMode: 'edit' } })));
     const hit = viewerCanvas.querySelector('[data-scribe-hit="word"]');
     expect(hit).not.toBeNull();
     expect(hit?.getAttribute('aria-hidden')).toBe('true');
@@ -596,4 +597,81 @@ it('keeps viewer focus during viewport updates and focuses only a new selection'
   expect(document.activeElement).toBe(viewerCanvas);
   await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', { detail: { ...state, selectedAnnotationId: 'line-2' } })));
   expect(document.activeElement).toBe(rows[1]);
+});
+
+it('clamps the drag preview and commits from the image point captured at pointerdown', async () => {
+  const mounted = viewer();
+  const image = mounted.world.getItemAt(0);
+  let offset = 0;
+  image.windowToImageCoordinates = (point) => ({ x: point.x + offset, y: point.y });
+  image.imageToViewerElementCoordinates = (point) => ({ x: point.x - offset, y: point.y });
+  mounted.viewport.getCenter = () => ({ x: 0, y: 0, clone() { return { ...this }; } });
+  const items = [textLine('line-1', '20,30,240,24', 'alpha'), word()];
+  await renderOverlay(items, mounted);
+  await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', {
+    detail: { canvasId, windowId, overlayMode: 'edit', selectedAnnotationId: 'line-1', focusedWordAnnotationId: 'word-1' },
+  })));
+  const changes = [];
+  const listener = (event) => changes.push(event.detail);
+  document.addEventListener('scribe:resize-annotation', listener);
+  try {
+    const handle = viewerCanvas.querySelector('[data-scribe-move-handle]');
+    await act(async () => handle.dispatchEvent(pointer('pointerdown', { clientX: 230, clientY: 32 })));
+    offset = -10;
+    await act(async () => window.dispatchEvent(pointer('pointermove', { clientX: 250, clientY: 32 })));
+    // The word is clamped at x=232 (line right minus word width), and the
+    // viewer's changed transform places its preview at screen x=242.
+    const outline = viewerCanvas.querySelector('[data-scribe-move-handle]');
+    expect(parseFloat(outline.style.left)).toBe(242 + 28 / 2 - 34);
+    await act(async () => window.dispatchEvent(pointer('pointerup', { clientX: 250, clientY: 32 })));
+    expect(changes.at(-1).bbox).toEqual({ x: 232, y: 32, w: 28, h: 20 });
+  } finally { document.removeEventListener('scribe:resize-annotation', listener); }
+});
+
+it('reorders transcript lines by keyboard and by dragging a selected range', async () => {
+  const items = [textLine('one', '10,10,200,20', 'one'), textLine('two', '10,40,200,20', 'two'), textLine('three', '10,70,200,20', 'three')];
+  await renderOverlay(items, viewer());
+  await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', { detail: { canvasId, windowId, overlayMode: 'transcript' } })));
+  const reorders = [];
+  const listener = (event) => reorders.push(event.detail);
+  document.addEventListener('scribe:reorder-lines', listener);
+  try {
+    const inputs = viewerCanvas.querySelectorAll('[data-scribe-transcript-row]');
+    await act(async () => inputs[1].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, altKey: true, key: 'ArrowDown' })));
+    expect(reorders.at(-1)).toEqual({ canvasId, windowId, annotationIds: ['two'], targetId: 'three', after: true });
+    const grips = viewerCanvas.querySelectorAll('button[aria-label^="Reorder line"]');
+    await act(async () => grips[0].click());
+    await act(async () => grips[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
+    await act(async () => grips[0].dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() })));
+    await act(async () => inputs[2].parentElement.dispatchEvent(new DragEvent('drop', { bubbles: true, clientY: 0 })));
+    expect(reorders.at(-1).annotationIds).toEqual(['one', 'two']);
+    expect(reorders.at(-1).targetId).toBe('three');
+  } finally { document.removeEventListener('scribe:reorder-lines', listener); }
+});
+
+it('groups a detected spread and fits either page without splitting the canvas', async () => {
+  const mounted = viewer();
+  mounted.viewport.setMargins = vi.fn();
+  mounted.world.getItemAt(0).imageToViewportRectangle = (x, y, width, height) => ({ x, y, width, height });
+  const items = [
+    { ...textLine('page-1', '0,0,400,600', ''), textGranularity: 'block', label: { none: ['Page 1'] } },
+    textLine('left', '20,30,200,24', 'left'),
+    { ...textLine('page-2', '400,0,400,600', ''), textGranularity: 'block', label: { none: ['Page 2'] } },
+    textLine('right', '420,30,200,24', 'right'),
+  ];
+  await renderOverlay(items, mounted);
+  await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', { detail: { canvasId, windowId, overlayMode: 'transcript' } })));
+  expect([...viewerCanvas.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Page 1', 'Page 2']);
+  expect(mounted.viewport.fitBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 400, height: 600 }, true);
+  const fitsBeforeSelection = mounted.viewport.fitBounds.mock.calls.length;
+  await act(async () => document.dispatchEvent(new CustomEvent('scribe:editor-state', {
+    detail: { canvasId, windowId, overlayMode: 'transcript', selectedAnnotationId: 'right' },
+  })));
+  expect(mounted.viewport.fitBounds).toHaveBeenCalledTimes(fitsBeforeSelection);
+  const pageTwo = [...viewerCanvas.querySelectorAll('button')].find((button) => button.textContent === 'Fit page 2');
+  await act(async () => pageTwo.click());
+  expect(mounted.viewport.fitBounds).toHaveBeenLastCalledWith({ x: 400, y: 0, width: 400, height: 600 }, true);
+  const spread = [...viewerCanvas.querySelectorAll('button')].find((button) => button.textContent === 'Fit spread');
+  await act(async () => spread.click());
+  expect(mounted.viewport.fitBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 1, height: .75 }, true);
 });

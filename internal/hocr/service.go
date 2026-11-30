@@ -27,6 +27,7 @@ import (
 	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/iiif"
 	"github.com/lehigh-university-libraries/scribe/internal/imageservice"
+	"github.com/lehigh-university-libraries/scribe/internal/pagelayout"
 	"github.com/lehigh-university-libraries/scribe/internal/providerregistry"
 	"github.com/lehigh-university-libraries/scribe/internal/safefile"
 	"github.com/lehigh-university-libraries/scribe/internal/uploadlimits"
@@ -451,6 +452,9 @@ func (s *Service) detectPageWithModel(ctx context.Context, imagePath, segModel s
 		}
 		var result segment.Result
 		result, err = pages.Segment(ctx, imagePath, hints)
+		if err == nil && hints.DocumentType == "letter" {
+			result.Page = pagelayout.LetterSpread(result.Page)
+		}
 		if page != nil && err == nil {
 			*page = result.Page
 		}

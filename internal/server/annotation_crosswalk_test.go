@@ -446,3 +446,83 @@ func TestCanonicalReadingOrderSurvivesExportForColumns(t *testing.T) {
 		t.Fatalf("export reordered columns: %+v", lines)
 	}
 }
+
+func TestColumnWordOwnershipAndManualOrderSurviveEveryExport(t *testing.T) {
+	left := structuralAnnotation(t, "column-left", "line", "left one", 10, 10, 200, 20)
+	right := structuralAnnotation(t, "column-right", "line", "right two", 500, 10, 200, 20)
+	items := []any{right,
+		structuralAnnotation(t, "column-right-a", "word", "right", 500, 10, 80, 20),
+		structuralAnnotation(t, "column-right-b", "word", "two", 600, 10, 80, 20), left,
+		structuralAnnotation(t, "column-left-a", "word", "left", 10, 10, 80, 20),
+		structuralAnnotation(t, "column-left-b", "word", "one", 110, 10, 80, 20)}
+	page := map[string]any{"type": "AnnotationPage", "items": items}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, _, err := readAnnotationPage(string(raw), 1000, 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := parsed.Lines()
+	if len(lines) != 2 || lines[0].Text != "right two" || len(lines[0].Words) != 2 || lines[0].Words[0].Text != "right" || len(lines[1].Words) != 2 || lines[1].Words[0].Text != "left" {
+		t.Fatalf("column words/order mixed: %#v", lines)
+	}
+	for _, format := range []string{"txt", "hocr", "alto", "pagexml"} {
+		content, _, _, err := renderAnnotationExport(string(raw), 1000, 800, format)
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		if !strings.Contains(content, "right") || strings.Index(content, "right") > strings.Index(content, "left") {
+			t.Fatalf("%s lost canonical order: %s", format, content)
+		}
+	}
+}
+
+func TestColumnLineWithoutWordsNeverBorrowsItsNeighboursWords(t *testing.T) {
+	for _, rightText := range []string{"", "whole line transcription"} {
+		t.Run(rightText, func(t *testing.T) {
+			left := structuralAnnotation(t, "left-owned", "line", "uniqueleftword", 10, 10, 200, 20)
+			right := structuralAnnotation(t, "right-wordless", "line", rightText, 500, 10, 200, 20)
+			word := structuralAnnotation(t, "left-word", "word", "uniqueleftword", 10, 10, 100, 20)
+			raw, err := json.Marshal(map[string]any{"type": "AnnotationPage", "items": []any{right, left, word}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, _, err := readAnnotationPage(string(raw), 1000, 800)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range parsed.Lines() {
+				if line.ID == annStringValue(right, "id") && len(line.Words) != 0 {
+					t.Fatalf("wordless line borrowed words: %#v", line.Words)
+				}
+			}
+			legacy, _, _, err := annotationPageToHOCRLines(string(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyText := linesToPlainText(legacy)
+			if strings.Count(legacyText, "uniqueleftword") != 1 || (rightText != "" && !strings.Contains(legacyText, rightText)) {
+				t.Fatalf("legacy/PDF view duplicated or lost text: %q", legacyText)
+			}
+			for _, format := range []string{"txt", "hocr", "alto", "pagexml"} {
+				content, _, _, err := renderAnnotationExport(string(raw), 1000, 800, format)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// PAGE includes each word again in its containing line's TextEquiv.
+				want := 1
+				if format == "pagexml" {
+					want = 2
+				}
+				if got := strings.Count(content, "uniqueleftword"); got != want {
+					t.Fatalf("%s duplicated a neighbour word: count=%d, want=%d\n%s", format, got, want, content)
+				}
+				if rightText != "" && !strings.Contains(content, rightText) {
+					t.Fatalf("%s lost whole-line transcription", format)
+				}
+			}
+		})
+	}
+}

@@ -1,4 +1,6 @@
 declare module 'mirador' {
+  export function setNextCanvas(windowId: string): Record<string, unknown>;
+  export function setPreviousCanvas(windowId: string): Record<string, unknown>;
   import type { ComponentType } from 'react';
 
   export const ConnectedCompanionWindow: ComponentType<Record<string, unknown>>;

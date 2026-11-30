@@ -76,6 +76,7 @@ export interface AnnotationCorrectionMetric {
 }
 
 export interface AnnotationPageSnapshot {
+  reviewedIds?: string[];
   page: CanonicalIIIFAnnotationPage;
   revision: string;
   updatedAt?: string;
@@ -94,6 +95,7 @@ export interface PageEditMetrics {
   linesAdded: number;
   linesDeleted: number;
   linesRetyped: number;
+  linesReordered: number;
   wordsAdded: number;
   wordsDeleted: number;
   wordsRetyped: number;
@@ -106,6 +108,7 @@ export type EditOperationKind =
   | 'join-lines'
   | 'join-words'
   | 'line-create'
+  | 'reorder'
   | 'redo'
   | 'split-line'
   | 'split-words'
@@ -156,6 +159,7 @@ export interface MiradorState extends RawIIIFProperties {
 }
 
 export interface ScribeAnnotationClient {
+  setLineReview?(itemImageId: string, expectedRevision: string, annotationIds: string[], reviewed: boolean): Promise<string[]>;
   getAnnotationPage(itemImageId: string): Promise<AnnotationPageSnapshot | CanonicalIIIFAnnotationPage>;
   saveAnnotationPage(
     itemImageId: string,
@@ -193,6 +197,8 @@ export interface ScribeAnnotationClient {
 }
 
 export interface ScribeAdapterRuntime {
+  getEditorCharacters?: () => Promise<string[]>;
+  draftScope?: string;
   client?: ScribeAnnotationClient;
   contextId?: string | number | bigint;
   itemImageId?: string | number | bigint;
@@ -215,6 +221,10 @@ export interface DraftMutationResponse {
 }
 
 export interface ScribeAdapterLike {
+  getEditorCharacters?: () => Promise<string[]>;
+  reviewedIds?: string[];
+  setLineReview?(revision: string, annotationIds: string[], reviewed: boolean): Promise<string[]>;
+  draftScope?: string;
   all(): Promise<IIIFAnnotationPage>;
   canvasId?: string;
   itemImageId?: string;
@@ -326,6 +336,7 @@ export interface PagePatch {
 export type EditorSessionStatus = 'ready' | 'loading' | 'saving' | 'conflict' | 'error';
 
 export interface EditorSession {
+  typing?: { key: string; time: number } | null;
   basePage: IIIFAnnotationPage | null;
   draftPage: IIIFAnnotationPage | null;
   revision: string;
@@ -342,7 +353,9 @@ export type EditorSessionAction = {
   /** Required by the cache reducer and omitted by the single-session reducer. */
   canvasId?: string;
 } & (
-  | { type: 'edit'; page: IIIFAnnotationPage }
+  | { type: 'restore'; session: EditorSession }
+  | { type: 'edit'; page: IIIFAnnotationPage; typing?: { key: string; time: number } }
+  | { type: 'end-typing' }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'load-start' }
@@ -540,4 +553,17 @@ export interface ScribeReprocessRequestEventDetail {
   canvasId: string;
   itemImageId: string;
   windowId: string;
+}
+
+export interface ScribeReorderLinesEventDetail {
+  canvasId: string;
+  windowId: string;
+  annotationIds: string[];
+  targetId: string;
+  after?: boolean;
+}
+declare global {
+  interface DocumentEventMap {
+    'scribe:reorder-lines': CustomEvent<ScribeReorderLinesEventDetail>;
+  }
 }

@@ -391,6 +391,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/scribe.v1.SearchAnnotationsResponse'
+  /scribe.v1.AnnotationService/SetLineReview:
+    post:
+      tags:
+        - scribe.v1.AnnotationService
+      summary: SetLineReview
+      operationId: scribe.v1.AnnotationService.SetLineReview
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/scribe.v1.SetLineReviewRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/scribe.v1.SetLineReviewResponse'
   /scribe.v1.AnnotationService/SplitLineIntoTwoLines:
     post:
       tags:
@@ -2706,6 +2741,12 @@ components:
         updatedAt:
           type: string
           title: updated_at
+        editorCharacters:
+          type: array
+          items:
+            type: string
+          title: editor_characters
+          description: Read-only editor palette derived from registered provider/model capabilities.
         documentType:
           type: string
           title: document_type
@@ -3426,6 +3467,11 @@ components:
         groundTruth:
           type: boolean
           title: ground_truth
+        reviewedAnnotationIds:
+          type: array
+          items:
+            type: string
+          title: reviewed_annotation_ids
       title: GetAnnotationPageResponse
       additionalProperties: false
     scribe.v1.GetAnnotationRequest:
@@ -3481,6 +3527,12 @@ components:
         workspace:
           title: workspace
           $ref: '#/components/schemas/scribe.v1.AuthWorkspace'
+        editorDraftScope:
+          type: string
+          title: editor_draft_scope
+          description: |-
+            Non-credential browser draft namespace. Review grants must not share the
+             issuer's personal namespace or another review session's namespace.
       title: GetAuthMeResponse
       additionalProperties: false
     scribe.v1.GetContextMetricsRequest:
@@ -4948,6 +5000,11 @@ components:
           title: correction
           description: Present only when the image has an OCR run baseline to score against.
           $ref: '#/components/schemas/scribe.v1.AnnotationCorrectionMetric'
+        reviewedAnnotationIds:
+          type: array
+          items:
+            type: string
+          title: reviewed_annotation_ids
       title: SaveAnnotationPageResponse
       additionalProperties: false
     scribe.v1.SearchAnnotationsRequest:
@@ -5011,6 +5068,51 @@ components:
     scribe.v1.SetItemDocumentTypeResponse:
       type: object
       title: SetItemDocumentTypeResponse
+      additionalProperties: false
+    scribe.v1.SetLineReviewRequest:
+      type: object
+      properties:
+        itemImageId:
+          exclusiveMinimum: 0
+          type:
+            - integer
+            - string
+          title: item_image_id
+          format: int64
+        expectedRevision:
+          exclusiveMinimum: 0
+          type:
+            - integer
+            - string
+          title: expected_revision
+          format: int64
+        annotationIds:
+          type: array
+          items:
+            type: string
+            maxLength: 2048
+            minLength: 1
+            maxItems: 10000
+            minItems: 1
+            uniqueItems: true
+          title: annotation_ids
+          maxItems: 10000
+          minItems: 1
+          uniqueItems: true
+        reviewed:
+          type: boolean
+          title: reviewed
+      title: SetLineReviewRequest
+      additionalProperties: false
+    scribe.v1.SetLineReviewResponse:
+      type: object
+      properties:
+        reviewedAnnotationIds:
+          type: array
+          items:
+            type: string
+          title: reviewed_annotation_ids
+      title: SetLineReviewResponse
       additionalProperties: false
     scribe.v1.SplitLineIntoTwoLinesRequest:
       type: object

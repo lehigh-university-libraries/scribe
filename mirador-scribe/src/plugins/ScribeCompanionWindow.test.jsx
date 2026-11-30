@@ -129,7 +129,7 @@ describe('ScribeCompanionWindow', () => {
     document.dispatchEvent(new CustomEvent('scribe:request-editor-state', {
       detail: { canvasId, windowId },
     }));
-    expect(latestState).toMatchObject({ canvasId, windowId, overlayMode: 'read', sessionStatus: 'ready' });
+    expect(latestState).toMatchObject({ canvasId, windowId, overlayMode: 'transcript', sessionStatus: 'ready' });
   });
 
   it('keeps loose-word placement adjacent when no line owns the word', async () => {
@@ -166,6 +166,7 @@ describe('ScribeCompanionWindow', () => {
       serverPage={canonicalPage}
       windowId={windowId}
     />));
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Advanced')?.click());
     await act(async () => container.querySelector(
       'button[aria-label="Add a word annotation beside the selection"]',
     )?.click());
@@ -366,7 +367,7 @@ describe('ScribeCompanionWindow', () => {
     await act(async () => document.dispatchEvent(new CustomEvent('scribe:reload-annotations', {
       detail: { canvasId, itemImageId: '41', windowId },
     })));
-    await vi.waitFor(() => expect(latestState?.overlayMode).toBe(chooseOff ? 'none' : 'read'));
+    await vi.waitFor(() => expect(latestState?.overlayMode).toBe(chooseOff ? 'none' : 'transcript'));
 
     // An explicit choice afterwards is never overridden by later reloads.
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })));
@@ -598,5 +599,32 @@ describe('ScribeCompanionWindow', () => {
     await act(async () => container.querySelector('button[aria-label="scribeEditorRedo"]')?.click());
 
     await vi.waitFor(() => expect(selectedAnnotationIds.at(-1)).toBe(createdAnnotationId));
+  });
+});
+
+describe('review persistence and context metadata', () => {
+  it('retries a failed review marker and publishes the scoped server palette', async () => {
+    const canonicalPage = page();
+    const adapter = {
+      loadSnapshot: vi.fn(async () => ({ page: canonicalPage, revision: '7' })),
+      getEditorCharacters: vi.fn(async () => ['ſ', 'ꝑ']),
+      setLineReview: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(['line-1']),
+    };
+    let latest;
+    editorStateListener = (event) => { latest = event.detail; };
+    document.addEventListener('scribe:editor-state', editorStateListener);
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    await act(async () => root.render(<ScribeCompanionWindow adapterFactory={() => adapter} canvasId={canvasId}
+      id="companion-1" isFocusedWindow receiveAnnotation={vi.fn()} selectAnnotation={vi.fn()}
+      selectedAnnotationId="line-1" serverPage={canonicalPage} windowId={windowId} />));
+    await vi.waitFor(() => expect(latest).toMatchObject({ sessionStatus: 'ready', editorCharacters: ['ſ', 'ꝑ'] }));
+    await act(async () => {
+      document.dispatchEvent(new CustomEvent('scribe:review-lines', { detail: { canvasId, windowId, annotationIds: ['line-1'], reviewed: true } }));
+    });
+    expect(adapter.setLineReview).toHaveBeenCalledWith('7', ['line-1'], true);
+    expect(latest.reviewedIds).toEqual([]);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 2100)));
+    expect(adapter.setLineReview).toHaveBeenCalledTimes(2);
+    expect(latest.reviewedIds).toEqual(['line-1']);
   });
 });

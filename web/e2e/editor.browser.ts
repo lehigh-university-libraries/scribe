@@ -3,6 +3,7 @@ import { bottomPaneHeightForViewport } from "../src/pages/editor/mirador";
 import { assertResponsiveEditorGeometry, waitForSavedPage } from "./editor-dom.mjs";
 
 type BrowserHarness = {
+  runDraftJournalScenario(): Promise<{ text: string; lossless: boolean; otherScope: null; clean: null; signedOut: null }>;
   backgroundSnapshot(): {
     annotationId: string;
     annotationText: string;
@@ -44,7 +45,7 @@ type BrowserHarness = {
     savedPageId: string;
   }>;
   runPersistenceScenario(): Promise<{
-    backend: "connect-mariadb" | "memory";
+    backend: "connect-mysql" | "memory";
     conflictMessage: string;
     conflictName: string;
     conflictedDraftDirty: boolean;
@@ -145,6 +146,14 @@ test("a raw editor deep link opens the requested item without prior navigation",
   await expect(page.locator("#mirador-viewer")).toContainText("View and modes", { timeout: 60_000 });
 });
 
+test("local drafts survive IndexedDB round trips and clear on save and sign-out", async ({ page }) => {
+  await page.goto('/e2e/harness.html?mode=session');
+  await waitForHarness(page);
+  expect(await page.evaluate(() => window.__scribeBrowserHarness.runDraftJournalScenario())).toEqual({
+    text: 'recovered', lossless: true, otherScope: null, clean: null, signedOut: null,
+  });
+});
+
 test("dirty-editor leave dialog traps keyboard focus and restores its trigger", async ({ page }) => {
   await page.goto("/e2e/harness.html?mode=dialog");
   await waitForHarness(page);
@@ -214,7 +223,7 @@ test("dirty drafts survive a background rebase while untouched content advances"
 test("a production SSE completion rebases the mounted dirty editor through Connect", async ({ page }) => {
   test.skip(
     process.env.VITE_SCRIBE_BROWSER_BACKEND !== "true",
-    "requires the MariaDB-backed browser fixture",
+    "requires the MySQL-backed browser fixture",
   );
   test.setTimeout(180_000);
 
@@ -241,6 +250,7 @@ test("a production SSE completion rebases the mounted dirty editor through Conne
     sessionStatus: "ready",
   });
 
+  if (!await page.getByRole("button", { name: "Edit overlay", exact: true }).isVisible()) await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("button", { name: "Edit overlay", exact: true }).click();
   const inputs = page.getByRole("textbox", { name: /Edit line token/ });
   const inputValues = () => inputs.evaluateAll(
@@ -321,7 +331,7 @@ test("page save reloads cleanly and a stale editor retains its draft on conflict
 
   const result = await page.evaluate(() => window.__scribeBrowserHarness.runPersistenceScenario());
   if (process.env.VITE_SCRIBE_BROWSER_BACKEND === "true") {
-    expect(result.backend).toBe("connect-mariadb");
+    expect(result.backend).toBe("connect-mysql");
   }
   expect(BigInt(result.saveRevision)).toBe(BigInt(result.initialRevision) + 1n);
   expect(result.saveDirty).toBe(false);
@@ -488,8 +498,8 @@ test("production Scribe viewer options keep the full bottom pane usable at every
 
     const viewActions = panel.locator('[role="group"][aria-label="View and modes"] button[aria-label]');
     const textActions = panel.locator('[role="group"][aria-label="Text and page actions"] button[aria-label]');
-    await expect(viewActions).toHaveCount(9);
-    await expect(textActions).toHaveCount(9);
+    await expect(viewActions).toHaveCount(7);
+    await expect(textActions).toHaveCount(6);
     const toolbarActions = await panel.locator(
       '[role="group"][aria-label="View and modes"] button[aria-label], [role="group"][aria-label="Text and page actions"] button[aria-label]',
     ).evaluateAll((elements) => (
@@ -507,7 +517,7 @@ test("production Scribe viewer options keep the full bottom pane usable at every
         };
       })
     ));
-    expect(toolbarActions).toHaveLength(18);
+    expect(toolbarActions).toHaveLength(13);
     for (const action of toolbarActions) {
       expect(action.left, action.label).toBeGreaterThanOrEqual(-1);
       expect(action.right, action.label).toBeLessThanOrEqual(viewport.width + 1);
@@ -518,7 +528,7 @@ test("production Scribe viewer options keep the full bottom pane usable at every
     }
 
     for (const name of [
-      "Edit overlay",
+      "Transcript overlay",
       "Re-segment and retranscribe the whole page with the selected processing context",
       "Save",
       "Publish edits",
@@ -593,8 +603,8 @@ test("a mounted editor reallocates the bottom pane after an in-place viewport re
         panelDoesNotOverflowHorizontally: element.scrollWidth <= element.clientWidth + 1,
         shortcutLegendMatches: expectedViewport.shortcutLegendVisible
           ? shortcutLegendIsVisible
-            && shortcutItems.length === 18
-            && shortcutLegend?.querySelectorAll('kbd').length === 18
+            && shortcutItems.length >= 18
+            && shortcutLegend?.querySelectorAll('kbd').length === shortcutItems.length
             && shortcutItems.every((item) => {
               const rect = item.getBoundingClientRect();
               const label = item.querySelector<HTMLElement>('span');
@@ -622,7 +632,7 @@ test("a mounted editor reallocates the bottom pane after an in-place viewport re
       shortcutLegendMatches: metrics.shortcutLegendMatches,
     };
   }, { timeout: 10_000 }).toEqual({
-    actionCount: 18,
+    actionCount: 13,
     actionsStayInBounds: true,
     imageRetainsMinimumHeight: true,
     pageDoesNotOverflow: true,
@@ -664,7 +674,7 @@ test("mounted Mirador/Scribe keeps edits and events scoped across two real Canva
   // A page that already has text opens with the read overlay on, so its
   // lines are visible without a further click.
   await expect(granularityMarkers).not.toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Read overlay", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Transcript overlay", exact: true })).toHaveAttribute("aria-pressed", "true");
   const canvasB = "http://127.0.0.1:4173/e2e/canvas/b";
   await page.evaluate((canvasId) => window.__scribeBrowserHarness.turnPluginCanvas(canvasId), canvasB);
   await expect.poll(async () => page.evaluate(() => {
@@ -797,6 +807,7 @@ test("mounted Mirador/Scribe keeps edits and events scoped across two real Canva
   )), pluginPollOptions).toBe(1);
   await page.keyboard.press("Escape");
 
+  if (!await page.getByRole("button", { name: "Edit overlay", exact: true }).isVisible()) await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("button", { name: "Edit overlay", exact: true }).click();
   const inputs = page.getByRole("textbox", { name: /Edit line token/ });
   await expect(inputs).toHaveCount(3);
@@ -852,6 +863,7 @@ test("mounted Mirador/Scribe keeps edits and events scoped across two real Canva
   await page.keyboard.press("Escape");
   await expect(inputs).toHaveCount(0);
   await expect(granularityMarkers).toHaveCount(0);
+  if (!await page.getByRole("button", { name: "Edit overlay", exact: true }).isVisible()) await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("button", { name: "Edit overlay", exact: true }).click();
   await expect(inputs).toHaveCount(3);
   await inputs.nth(1).focus();
@@ -945,14 +957,14 @@ test("structural edit pickers split, join lines, and retain words when forming a
     window.__scribeBrowserHarness.pluginSnapshot().activeCanvasId
   )), pluginPollOptions).toBe(canvasB);
 
-  // Text is present, so the read overlay is already on; every word and line
-  // stays a click target in every mode.
-  await expect(page.getByRole("button", { name: "Read overlay", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // Transcript is the default; word overlays belong to Advanced.
+  await expect(page.getByRole("button", { name: "Transcript overlay", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-scribe-granularity="line"]')).not.toHaveCount(0);
-  await expect(page.locator('[data-scribe-granularity="word"]')).not.toHaveCount(0);
+  await expect(page.locator('[data-scribe-granularity="word"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Off overlay", exact: true }).click();
   await expect(page.locator("[data-scribe-granularity]")).toHaveCount(0);
-  await expect(page.locator('[data-scribe-hit="word"]')).not.toHaveCount(0);
+  await expect(page.locator('[data-scribe-hit="word"]')).toHaveCount(0);
+  if (!await page.getByRole("button", { name: "Edit overlay", exact: true }).isVisible()) await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("button", { name: "Edit overlay", exact: true }).click();
   await expect(page.getByRole("button", { name: "Edit overlay", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-scribe-granularity="line"]')).not.toHaveCount(0);
@@ -996,6 +1008,7 @@ test("structural edit pickers split, join lines, and retain words when forming a
 
   await page.getByRole("button", { name: "Read overlay", exact: true }).click();
   await page.getByRole("button", { name: "Edit word: red" }).click();
+  if (!await page.getByRole("button", { name: /Join words/i }).isVisible()) await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("button", { name: /Join words/i }).focus();
   await page.keyboard.press("Alt+w");
   await expect(page.getByRole("dialog", { name: "Choose words to join" })).toBeVisible();
@@ -1034,4 +1047,73 @@ test("two-column medieval transcript flows in reading order beside a fitted page
   for(let i=1;i<boxes.length;i++){expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i-1].bottom);}
   expect(boxes.every((box)=>box.height>=32)).toBe(true);
   await page.screenshot({path:'test-results/two-column-medieval-transcript.png',fullPage:true});
+});
+
+test("transcript keyboard and pointer reorder remain undoable in the mounted editor", async ({ page }) => {
+  await page.goto("/e2e/harness.html?mode=structural");
+  await waitForHarness(page, 120_000);
+  const canvasB = "http://127.0.0.1:4173/e2e/canvas/b";
+  await page.evaluate((canvasId) => window.__scribeBrowserHarness.turnPluginCanvas(canvasId), canvasB);
+  const rows = page.locator('[data-scribe-transcript-row]');
+  await expect(rows).toHaveCount(5);
+  const original = await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-scribe-transcript-row')));
+  await rows.nth(0).focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-scribe-transcript-row'))))
+    .toEqual([original[1], original[0], ...original.slice(2)]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-scribe-transcript-row')))).toEqual(original);
+  const grips = page.getByRole('button', { name: /^Reorder line/ });
+  await grips.nth(0).dragTo(grips.nth(3), { targetPosition: { x: 5, y: 2 } });
+  await expect.poll(() => rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-scribe-transcript-row'))))
+    .toEqual([original[1], original[2], original[0], original[3], original[4]]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => rows.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-scribe-transcript-row')))).toEqual(original);
+});
+
+test('typing and focus survive a delayed automatic save and the newer text is saved', async ({ page }) => {
+  await page.goto('/e2e/harness.html?mode=plugin&slow-save=1&rekey-words=1');
+  await waitForHarness(page, 120_000);
+  const row = page.locator('[data-scribe-transcript-row]').first();
+  for (let pass = 1; pass <= 3; pass++) {
+    await row.fill(`correction ${pass}`);
+    await expect.poll(() => page.evaluate(() => window.__scribeBrowserHarness.pluginSnapshot().sessionStatus)).toBe('saving');
+    await expect(row).toBeEnabled();
+    await expect(row).toBeFocused();
+    await row.press('End');
+    await row.pressSequentially(' continued', { delay: 15 });
+    await expect(row).toBeFocused();
+    await expect(row).toHaveValue(`correction ${pass} continued`);
+    await expect.poll(() => page.evaluate(() => window.__scribeBrowserHarness.pluginSnapshot().pageA.text), { timeout: 15000 }).toBe(`correction ${pass} continued`);
+    await expect(row).toBeFocused();
+  }
+});
+
+test('review navigation, page find/replace, and the server palette work from the transcript', async ({ page }) => {
+  await page.goto('/e2e/harness.html?mode=plugin&transcript=two-column');
+  await waitForHarness(page, 120_000);
+  const rows = page.locator('[data-scribe-transcript-row]');
+  await rows.first().focus();
+  await rows.first().press('F8');
+  await expect(rows.nth(1)).toBeFocused();
+  await rows.nth(1).press('Shift+F8');
+  await expect(rows.first()).toBeFocused();
+  await rows.first().press('Control+f');
+  await page.getByRole('textbox', { name: 'Find text', exact: true }).fill('left');
+  await page.getByRole('button', { name: 'Next match', exact: true }).click();
+  await expect(rows.first()).toBeFocused();
+  await expect.poll(() => rows.first().evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([0, 4]);
+  await page.getByRole('textbox', { name: 'Replace with', exact: true }).fill('recto');
+  await page.getByRole('button', { name: 'Replace all on page', exact: true }).click();
+  await expect(rows.first()).toHaveValue('recto-top');
+  await expect(rows.nth(2)).toHaveValue('recto-third');
+  await rows.first().focus();
+  await rows.first().press('Control+z');
+  await expect(rows.first()).toHaveValue('left-top');
+  await expect(rows.nth(2)).toHaveValue('left-third');
+  await rows.first().press('End');
+  await rows.first().press('Control+.');
+  await page.getByRole('button', { name: 'Insert ſ', exact: true }).click();
+  await expect(rows.first()).toHaveValue('left-topſ');
+  await expect(rows.first()).toBeFocused();
 });

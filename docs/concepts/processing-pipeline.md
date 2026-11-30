@@ -124,3 +124,20 @@ CATMuS Medieval v1.6.2 is pinned to DOI 10.5281/zenodo.21488839 and McCATMuS
 to DOI 10.5281/zenodo.13788177. Existing LLM letters contexts retain their
 rectangular crops; compare them with native recognition on the same pages
 before changing their crop behavior.
+
+Letter presets explicitly use the `letter` document profile. After segmentation,
+a landscape page with at least three lines on each side of a clear central
+gutter can become two text regions, ordered left page then right page. The
+same conservative detector applies to native Kraken letter recognition. It
+retains a single image/Canvas and leaves ambiguous layouts in provider order.
+See the [editor implementation review](../development/editor-2up-reorder-polish-proposal.md)
+for thresholds and fixture limits.
+
+Detected letter spreads replace the provider's region partition with two plain
+text page regions. Heading, marginalia, and other provider region classifications
+are therefore not retained on a detected spread; line/word content and geometry
+are retained. Ambiguous pages and non-letter profiles keep the provider's regions.
+Page 1 / Page 2 are annotation `label` metadata, never supplementing OCR text.
+The detector uses a line's left edge to choose its physical page, and the editor
+uses that same rule after geometry edits. Detection accuracy remains unproven
+on representative real scans, margin notes, and fold-crossing handwriting.

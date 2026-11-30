@@ -367,7 +367,8 @@ describe('editor session', () => {
     session = acceptSavedSession(session, session.draftPage, '11');
     expect(session.revision).toBe('11');
     expect(sessionIsDirty(session)).toBe(false);
-    expect(session.undoStack).toEqual([]);
+    expect(session.undoStack).toHaveLength(1);
+    expect(undoSession(session).draftPage.items[0].body[0].value).toBe('before');
   });
 
   it('keeps edits made while a page save is in flight', () => {
@@ -686,5 +687,87 @@ describe('editor session', () => {
     expect(result).toBe(session);
     expect(sessionIsDirty(result)).toBe(true);
     expect(result.draftPage.id).toBe('https://example.test/presentation/v3/item-image-1/canvas/page-1/annotations');
+  });
+});
+
+describe('typing history', () => {
+  it('groups a burst on one row, separates pauses and rows, and survives ordinary saves', () => {
+    const base = page([annotation('line-1', ''), annotation('line-2', '')]);
+    const type = (session, one, two, key, time) => editorSessionReducer(session, {
+      type: 'edit', page: page([annotation('line-1', one), annotation('line-2', two)]), typing: { key, time },
+    });
+    let session = createEditorSession(base, '1');
+    session = type(session, 'h', '', 'line-1', 100);
+    session = type(session, 'hello', '', 'line-1', 900);
+    expect(session.undoStack).toHaveLength(1);
+    session = type(session, 'hello!', '', 'line-1', 2000);
+    session = type(session, 'hello!', 'world', 'line-2', 2100);
+    expect(session.undoStack).toHaveLength(3);
+    session = acceptSavedSession(session, session.draftPage, '2');
+    expect(undoSession(session).draftPage.items[1].body[0].value).toBe('');
+    session = undoSession(undoSession(session));
+    expect(session.draftPage.items[0].body[0].value).toBe('hello');
+    expect(undoSession(session).draftPage).toEqual(base);
+  });
+});
+
+describe('history through canonical word reconciliation', () => {
+  const withWords = (text, ids) => page([
+    { ...annotation('line-1', text), textGranularity: 'line', target: 'canvas#xywh=0,0,200,20' },
+    ...text.split(' ').map((word, index) => ({ ...annotation(ids[index], word), textGranularity: 'word',
+      partOf: { id: 'line-1', type: 'Annotation' }, target: `canvas#xywh=${index * 50},0,50,20` })),
+  ]);
+
+  it('retains multiple undo/redo steps when saves rekey the derived words', () => {
+    const base = withWords('old text', ['old-1', 'old-2']);
+    let session = editSession(createEditorSession(base, '1'), withWords('first text', ['old-1', 'old-2']));
+    session = acceptSavedSession(session, withWords('first text', ['saved-1', 'saved-2']), '2');
+    session = editSession(session, withWords('second text', ['saved-1', 'saved-2']));
+    const latest = withWords('second text', ['next-1', 'next-2']);
+    session = acceptSavedSession(session, latest, '3');
+    expect(session.undoStack).toHaveLength(2);
+    session = undoSession(session);
+    expect(session.draftPage).toEqual(withWords('first text', ['saved-1', 'saved-2']));
+    session = undoSession(session);
+    expect(session.draftPage).toEqual(base);
+    session = redoSession(redoSession(session));
+    expect(session.draftPage).toEqual(latest);
+    expect(session.dirty).toBe(false);
+  });
+
+  it('keeps one local word bundle if typing changes token count during a save', () => {
+    const base = withWords('old text', ['old-1', 'old-2']);
+    let session = editSession(createEditorSession(base, '1'), withWords('first text', ['old-1', 'old-2']));
+    const submitted = session.draftPage;
+    const typed = withWords('typed while saving', ['old-1', 'old-2', 'local-3']);
+    session = editSession(session, typed);
+    session = acceptSavedSession(session, withWords('first text', ['saved-1', 'saved-2']), '2', submitted, '1');
+    expect(session.draftPage).toEqual(typed);
+    expect(session.pendingRemoteIds).toEqual([]);
+    expect(session.dirty).toBe(true);
+    expect(undoSession(session).draftPage).toEqual(submitted);
+    const latest = withWords('typed while saving', ['next-1', 'next-2', 'next-3']);
+    session = acceptSavedSession(session, latest, '3');
+    expect(redoSession(undoSession(session)).draftPage).toEqual(latest);
+  });
+
+  it('retains redo after saving an undo with canonical word rekeying', () => {
+    const base = withWords('old text', ['old-1', 'old-2']);
+    let session = editSession(createEditorSession(base, '1'), withWords('new text', ['old-1', 'old-2']));
+    session = undoSession(session);
+    session = acceptSavedSession(session, withWords('old text', ['saved-1', 'saved-2']), '2');
+    expect(redoSession(session).draftPage).toEqual(withWords('new text', ['old-1', 'old-2']));
+  });
+});
+
+describe('typing boundaries', () => {
+  it('ends a typing group when focus leaves and returns to the same row', () => {
+    const base = { id: 'page', type: 'AnnotationPage', items: [{ id: 'line', type: 'Annotation', body: [{ type: 'TextualBody', value: 'a' }] }] };
+    const changed = (text) => ({ ...base, items: [{ ...base.items[0], body: [{ type: 'TextualBody', value: text }] }] });
+    let session = editorSessionReducer(createEditorSession(base, '1'), { type: 'edit', page: changed('ab'), typing: { key: 'line', time: 10 } });
+    session = editorSessionReducer(session, { type: 'end-typing' });
+    session = editorSessionReducer(session, { type: 'edit', page: changed('abc'), typing: { key: 'line', time: 20 } });
+    expect(session.undoStack).toHaveLength(2);
+    expect(undoSession(session).draftPage).toEqual(changed('ab'));
   });
 });

@@ -825,3 +825,41 @@ describe('inline editor bridge additions', () => {
     expect(pushHistory).toHaveBeenCalledTimes(2);
   });
 });
+
+it('announces final positions only after an accepted reorder history edit', () => {
+  const one = annotation('one', 'one', 'line', 10, 10);
+  const two = annotation('two', 'two', 'line', 10, 50);
+  const pushHistory = vi.fn();
+  const setStatusMessage = vi.fn();
+  let blocked = true;
+  mount(<InlineBridgeHarness options={{ canvasId, windowId, localPage: page([one, two]),
+    editingIsBlocked: () => blocked, pushHistory, setStatusMessage, recordOperation: vi.fn(),
+  }} />);
+  dispatch('scribe:reorder-lines', { canvasId, windowId, annotationIds: ['one'], targetId: 'two', after: true });
+  expect(pushHistory).not.toHaveBeenCalled();
+  expect(setStatusMessage).not.toHaveBeenCalled();
+  blocked = false;
+  dispatch('scribe:reorder-lines', { canvasId, windowId, annotationIds: ['one'], targetId: 'two' });
+  expect(pushHistory).not.toHaveBeenCalled();
+  expect(setStatusMessage).not.toHaveBeenCalled();
+  dispatch('scribe:reorder-lines', { canvasId, windowId, annotationIds: ['one'], targetId: 'two', after: true });
+  expect(pushHistory).toHaveBeenCalledOnce();
+  expect(setStatusMessage).toHaveBeenCalledWith('Line 1 moved to position 2. Save to commit.');
+});
+
+it('replaces literal text across a page in one undoable edit and ignores other Canvases', () => {
+  const first = annotation('line-1', 'rn rn');
+  const second = annotation('line-2', 'rn');
+  const pushHistory = vi.fn();
+  const recordOperation = vi.fn();
+  mount(<InlineBridgeHarness options={{
+    canvasId, windowId, localPage: page([first, second]), editingIsBlocked: () => false,
+    pushHistory, recordOperation, setStatusMessage: vi.fn(),
+  }} />);
+  dispatch('scribe:replace-text', { canvasId: 'other', windowId, find: 'rn', replacement: 'm' });
+  expect(pushHistory).not.toHaveBeenCalled();
+  dispatch('scribe:replace-text', { canvasId, windowId, find: 'rn', replacement: '$&' });
+  expect(pushHistory).toHaveBeenCalledOnce();
+  expect(pushHistory.mock.calls[0][0].items.map((item) => item.body[0].value)).toEqual(['$& $&', '$&']);
+  expect(recordOperation).toHaveBeenCalledOnce();
+});

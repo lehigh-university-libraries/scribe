@@ -811,7 +811,7 @@ func requiredPermissionForProcedure(procedure string, level optionsv1.AccessLeve
 		return "contexts:write"
 	case "/scribe.v1.AnnotationService/GetAnnotationPage", "/scribe.v1.AnnotationService/SearchAnnotations", "/scribe.v1.AnnotationService/GetAnnotation", "/scribe.v1.AnnotationService/ExportAnnotationPage", "/scribe.v1.AnnotationService/ExportGroundTruth", "/scribe.v1.ItemService/PrepareItemExport":
 		return "annotations:read"
-	case "/scribe.v1.AnnotationService/MarkGroundTruth", "/scribe.v1.AnnotationService/SaveAnnotationPage", "/scribe.v1.AnnotationService/PublishItemImageEdits", "/scribe.v1.AnnotationService/EnrichAnnotation", "/scribe.v1.AnnotationService/SplitLineIntoWords", "/scribe.v1.AnnotationService/SplitPageIntoWords", "/scribe.v1.AnnotationService/SplitLineIntoTwoLines", "/scribe.v1.AnnotationService/JoinLines", "/scribe.v1.AnnotationService/JoinWordsIntoLine":
+	case "/scribe.v1.AnnotationService/SetLineReview", "/scribe.v1.AnnotationService/MarkGroundTruth", "/scribe.v1.AnnotationService/SaveAnnotationPage", "/scribe.v1.AnnotationService/PublishItemImageEdits", "/scribe.v1.AnnotationService/EnrichAnnotation", "/scribe.v1.AnnotationService/SplitLineIntoWords", "/scribe.v1.AnnotationService/SplitPageIntoWords", "/scribe.v1.AnnotationService/SplitLineIntoTwoLines", "/scribe.v1.AnnotationService/JoinLines", "/scribe.v1.AnnotationService/JoinWordsIntoLine":
 		return "annotations:write"
 	default:
 		return unmappedProcedurePermission

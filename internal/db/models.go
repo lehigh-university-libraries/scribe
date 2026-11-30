@@ -610,6 +610,13 @@ type AnnotationGroundTruth struct {
 	MarkedAt       time.Time     `json:"marked_at"`
 }
 
+type AnnotationLineReview struct {
+	WorkspaceID    uint64 `json:"workspace_id"`
+	ItemImageID    uint64 `json:"item_image_id"`
+	AnnotationHash string `json:"annotation_hash"`
+	Fingerprint    string `json:"fingerprint"`
+}
+
 type AnnotationMirrorOutbox struct {
 	ItemImageID   uint64                       `json:"item_image_id"`
 	Revision      uint64                       `json:"revision"`

@@ -25,7 +25,13 @@ func ToLines(page ocrpage.Page) []models.HOCRLine {
 	var lines []models.HOCRLine
 	for _, line := range page.Lines() {
 		out := models.HOCRLine{ID: line.ID, BBox: models.BBox(line.Box)}
-		for _, word := range line.Words {
+		words := line.Words
+		if len(words) == 0 && strings.TrimSpace(line.Text) != "" {
+			// The legacy view has no line-text field. Keep whole-line text in
+			// its own box, like ALTO, rather than borrowing a neighbour's words.
+			words = []ocrpage.Word{{ID: line.ID + "-text", Text: line.Text, Box: line.Box}}
+		}
+		for _, word := range words {
 			out.Words = append(out.Words, models.HOCRWord{ID: word.ID, LineID: line.ID, Text: word.Text, BBox: models.BBox(word.Box), Confidence: word.Confidence * 100})
 		}
 		lines = append(lines, out)

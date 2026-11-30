@@ -55,6 +55,8 @@ message Context {
   }];
   string created_at = 13;
   string updated_at = 14;
+  // Read-only editor palette derived from registered provider/model capabilities.
+  repeated string editor_characters = 18;
   // Segmentation evaluation policy; registered by htr's profile registry.
   string document_type = 17 [
     (buf.validate.field).required = true,

@@ -24,6 +24,7 @@ vi.mock("mirador", () => ({
 }));
 
 vi.mock("mirador-scribe", () => ({
+  startDraftJournal: vi.fn(async () => {}),
   default: [],
   annotationAdapters: {
     ScribeAnnotationAdapter: mocks.annotationAdapter,
@@ -52,6 +53,10 @@ vi.mock("../api/items", () => ({
 
 vi.mock("../api/context", () => ({
   listContexts: mocks.listContexts,
+}));
+
+vi.mock("../api/auth", () => ({
+  getAuthMe: vi.fn(async () => ({ editorDraftScope: 'user:1:2', user: { id: 2n }, workspace: { id: 1n } })),
 }));
 
 vi.mock("../api/events", () => ({

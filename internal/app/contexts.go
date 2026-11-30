@@ -13,8 +13,8 @@ var retiredSystemContextNames = [...]string{"Default", "Scribe Custom", "Tessera
 
 func systemContexts(cfg config.Config) []store.Context {
 	var catalog []store.Context
-	for _, document := range []struct{ name, segmentor string }{
-		{"Letters", "kraken"}, {"Medieval manuscripts", "kraken"}, {"Newspapers", "newspapers"},
+	for _, document := range []struct{ name, segmentor, profile string }{
+		{"Letters", "kraken", "letter"}, {"Medieval manuscripts", "kraken", ""}, {"Newspapers", "newspapers", "newspaper"},
 	} {
 		for _, transcription := range []struct{ label, provider, model string }{
 			{"GLM-OCR", "ollama", "glm-ocr:bf16"},
@@ -23,6 +23,7 @@ func systemContexts(cfg config.Config) []store.Context {
 			{"OpenAI", "openai", "gpt-4.1"},
 		} {
 			catalog = append(catalog, store.Context{
+				DocumentType:          document.profile,
 				Name:                  document.name + " + " + transcription.label,
 				Description:           "Segment " + document.name + " into lines and transcribe each crop with " + transcription.label + ".",
 				IsDefault:             len(catalog) == 0,
@@ -33,7 +34,7 @@ func systemContexts(cfg config.Config) []store.Context {
 			})
 		}
 	}
-	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
+	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
 	return catalog
 }
 

@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { readDraft } from '../editor/draftJournal';
+import { createEditorSession, editSession, rebaseSession, sessionIsDirty } from '../editor/session';
 
 /** @typedef {import('../types/scribe').EditorSessionAction} EditorSessionAction */
 /** @typedef {import('../types/scribe').EditorSessionCache} EditorSessionCache */
@@ -45,16 +47,28 @@ export function useAnnotationBootstrap({
       try {
         const adapter = requireAdapter(canvasId);
         const snapshot = await adapter.loadSnapshot();
+        let stored = null;
+        let recoveryError = '';
+        if (adapter.draftScope) {
+          try { stored = await readDraft(`${adapter.draftScope}:${canvasId}`); }
+          catch { recoveryError = 'Local recovery unavailable. Keep this tab open until changes are saved.'; }
+        }
         if (cancelled) return;
-        dispatchSessionForCanvas(canvasId, {
+        const cache = dispatchSessionForCanvas(canvasId, {
           page: snapshot.page,
           revision: snapshot.revision,
           type: 'loaded',
         });
+        let draft = cache.sessions.get(canvasId)?.draftPage || snapshot.page;
+        if (stored && !sessionIsDirty(cache.sessions.get(canvasId))) {
+          const restored = rebaseSession(editSession(createEditorSession(stored.basePage, stored.revision), stored.page), snapshot.page, snapshot.revision);
+          dispatchSessionForCanvas(canvasId, { type: 'restore', session: restored });
+          draft = restored.draftPage || snapshot.page;
+        }
         settled = true;
         if (!snapshot.page.id) throw new Error('The annotation service returned a page without an ID.');
-        receiveAnnotation(canvasId, snapshot.page.id, snapshot.page);
-        setStatusMessage('');
+        receiveAnnotation(canvasId, snapshot.page.id, draft);
+        setStatusMessage(recoveryError || (stored ? 'Recovered unsaved browser draft.' : ''));
         setFocusedWordAnnotationId('');
         didInitialSnapRef.current = false;
       } catch (error) {

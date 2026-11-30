@@ -161,6 +161,7 @@ func TestReconcileEditedLineWordsScalesOnlyBaseOwnedWordsOnLineResize(t *testing
 			t.Fatalf("word %q retained changed selector identity: %#v", id, word)
 		}
 	}
+	sentinelBefore["partOf"] = []any{map[string]any{"id": annStringValue(sentinelLine, "id"), "type": "Annotation"}}
 	if after := reconciliationAnnotation(t, got, annStringValue(sentinel, "id")); !reflect.DeepEqual(after, sentinelBefore) {
 		t.Fatalf("unrelated word changed:\n got %#v\nwant %#v", after, sentinelBefore)
 	}
@@ -326,4 +327,28 @@ func reconciliationWords(t *testing.T, items []any) []map[string]any {
 		result = append(result, word.annotation)
 	}
 	return result
+}
+
+func TestReorderedLinesKeepExplicitOwnershipAcrossSaves(t *testing.T) {
+	owner := structuralAnnotation(t, "reorder-owner", "line", "alpha beta", 0, 0, 200, 20)
+	alpha := structuralAnnotation(t, "reorder-alpha", "word", "alpha", 0, 0, 100, 20)
+	beta := structuralAnnotation(t, "reorder-beta", "word", "beta", 100, 0, 100, 20)
+	blank := structuralAnnotation(t, "reorder-blank", "line", "", 0, 0, 200, 20)
+	base := []any{owner, alpha, beta}
+	proposed := append([]any{blank}, reconciliationCloneItems(t, base)...)
+	first, err := reconcileEditedLineWords(base, proposed, testPageIdentity, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if annStringValue(first[0].(map[string]any), "id") != annStringValue(blank, "id") {
+		t.Fatal("new line reordered behind committed lines")
+	}
+	second, err := reconcileEditedLineWords(first, reconciliationCloneItems(t, first), testPageIdentity, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assigned := assignSpatialWordsToLines(second, nil)
+	if len(assigned[annStringValue(owner, "id")]) != 2 || len(assigned[annStringValue(blank, "id")]) != 0 {
+		t.Fatalf("ownership drifted on second save: %#v", assigned)
+	}
 }

@@ -8,7 +8,9 @@
  * @typedef {import('../types/scribe').RawIIIFProperties} RawIIIFProperties
  */
 
-const HISTORY_LIMIT = 100;
+import { groupAnnotationsForEditor, isLineAnnotation } from '../utils/iiif';
+
+const HISTORY_LIMIT = 200;
 
 /** @template T @param {T} value @returns {T} */
 function clone(value) {
@@ -79,7 +81,7 @@ function sameStringArray(left, right) {
  * page therefore retain one annotation instead of cloning the entire page.
  */
 /** @param {IIIFAnnotationPage | null | undefined} beforePage @param {IIIFAnnotationPage | null | undefined} afterPage @returns {PagePatch} */
-function createPagePatch(beforePage, afterPage) {
+export function createPagePatch(beforePage, afterPage) {
   const beforeItems = itemsById(beforePage);
   const afterItems = itemsById(afterPage);
   const changes = [];
@@ -111,6 +113,25 @@ function createPagePatch(beforePage, afterPage) {
   };
 }
 
+/** Compose consecutive immutable patches without rebuilding or diffing a whole page.
+ * @param {PagePatch} first @param {PagePatch} second @returns {PagePatch} */
+function composePatches(first, second) {
+  const changes = new Map(first.changes.map((change) => [change.id, change]));
+  for (const change of second.changes) {
+    const prior = changes.get(change.id);
+    const next = prior ? { ...change, before: prior.before } : change;
+    if (same(next.before, next.after)) changes.delete(change.id);
+    else changes.set(change.id, next);
+  }
+  return {
+    changes: [...changes.values()],
+    metadataBefore: first.metadataBefore ?? second.metadataBefore,
+    metadataAfter: second.metadataAfter ?? first.metadataAfter,
+    orderBefore: first.orderBefore ?? second.orderBefore,
+    orderAfter: second.orderAfter ?? first.orderAfter,
+  };
+}
+
 /** @param {PagePatch} patch @returns {boolean} */
 function patchIsEmpty(patch) {
   return patch.changes.length === 0
@@ -119,7 +140,7 @@ function patchIsEmpty(patch) {
 }
 
 /** @param {IIIFAnnotationPage} page @param {PagePatch} patch @param {'forward' | 'backward'} direction @returns {IIIFAnnotationPage} */
-function applyPagePatch(page, patch, direction) {
+export function applyPagePatch(page, patch, direction) {
   const useAfter = direction === 'forward';
   const items = itemsById(page);
   for (const change of patch.changes) {
@@ -163,7 +184,7 @@ function applyPagePatch(page, patch, direction) {
 /** @param {IIIFAnnotationPage | null | undefined} left @param {IIIFAnnotationPage | null | undefined} right @returns {boolean} */
 function pagesEqual(left, right) {
   if (left === right) return true;
-  return patchIsEmpty(createPagePatch(left, right));
+  return same(left, right);
 }
 
 /** @param {IIIFAnnotationPage | null | undefined} page @returns {string} */
@@ -189,6 +210,7 @@ function pageLocallyTouchedIds(basePage, draftPage) {
 
 /** @param {EditorSession} session @param {IIIFAnnotationPage} draftPage @returns {string[]} */
 function pendingIdsForDraft(session, draftPage) {
+  if (!session?.pendingRemoteIds?.length) return [];
   const touched = pageLocallyTouchedIds(session?.basePage, draftPage);
   return (session?.pendingRemoteIds || []).filter((id) => touched.has(id));
 }
@@ -390,6 +412,64 @@ function historyForRebasedDraft(remotePage, draftPage) {
   return [createPagePatch(remotePage, draftPage)];
 }
 
+/**
+ * Fold server reconciliation into the latest user operation. Undo then removes
+ * the re-derived words as well as the correction, rather than resetting history
+ * on every automatic save or resurrecting duplicate old/new word identities.
+ * @param {EditorSession} session
+ * @param {IIIFAnnotationPage} nextPage
+ * @returns {{ undoStack: PagePatch[], redoStack: PagePatch[] }}
+ */
+function historyAfterSave(session, nextPage) {
+  const current = session.draftPage;
+  if (!current || pagesEqual(current, nextPage)) return { undoStack: session.undoStack, redoStack: session.redoStack };
+  const undoStack = [...session.undoStack];
+  const redoStack = [...session.redoStack];
+  const undo = undoStack.pop();
+  if (undo) {
+    const patch = createPagePatch(applyPagePatch(current, undo, 'backward'), nextPage);
+    if (!patchIsEmpty(patch)) undoStack.push(patch);
+  }
+  const redo = redoStack.pop();
+  if (redo) {
+    const patch = createPagePatch(nextPage, applyPagePatch(current, redo, 'forward'));
+    if (!patchIsEmpty(patch)) redoStack.push(patch);
+  }
+  return { undoStack, redoStack };
+}
+
+/**
+ * A successful CAS response may replace a line's derived word IDs. If that
+ * line changed again during the request, preserve its whole local bundle;
+ * mixing old edited words with new derived words would duplicate its text.
+ * @param {IIIFAnnotationPage} submitted
+ * @param {IIIFAnnotationPage} draft
+ * @param {IIIFAnnotationPage} saved
+ * @returns {IIIFAnnotationPage}
+ */
+function draftAfterSave(submitted, draft, saved) {
+  const merged = mergeDraftOntoRemote(submitted, draft, saved).page;
+  const touched = pageLocallyTouchedIds(submitted, draft);
+  if (!touched.size) return saved;
+  const submittedRows = groupAnnotationsForEditor(submitted);
+  const localRows = new Map(groupAnnotationsForEditor(draft).map((row) => [row.id, row]));
+  const savedRows = new Map(groupAnnotationsForEditor(saved).map((row) => [row.id, row]));
+  const remove = new Set();
+  const replacements = new Map();
+  for (const row of submittedRows) {
+    if (!row.id || !row.lead || !isLineAnnotation(row.lead)
+      || (!touched.has(row.id) && !row.fields.some((field) => touched.has(field.id || '')))) continue;
+    const local = localRows.get(row.id);
+    const remote = savedRows.get(row.id);
+    for (const field of [...row.fields, ...(local?.fields || []), ...(remote?.fields || [])]) {
+      if (field.id !== row.id) remove.add(field.id);
+    }
+    if (local) replacements.set(row.id, local.fields.filter((field) => field.id !== row.id));
+  }
+  return { ...merged, items: merged.items.filter((item) => !remove.has(item.id))
+    .flatMap((item) => [item, ...(replacements.get(item.id) || [])]) };
+}
+
 /** @param {IIIFAnnotationPage | null} [page] @param {string | number | bigint} [revision] @returns {EditorSession} */
 export function createEditorSession(page = null, revision = '') {
   return {
@@ -415,14 +495,21 @@ export function sessionIsDirty(session) {
  * Records one user-visible edit. No-op changes do not pollute undo history.
  * @param {EditorSession} session
  * @param {IIIFAnnotationPage | null} nextPage
+ * @param {{ key: string, time: number } | null} [typing]
  * @returns {EditorSession}
  */
-export function editSession(session, nextPage) {
+export function editSession(session, nextPage, typing = null) {
   if (!nextPage) return session;
   const previous = session?.draftPage;
   const patch = createPagePatch(previous, nextPage);
   if (patchIsEmpty(patch)) return session;
   const lifecycle = draftLifecycle(session, nextPage);
+  const priorTyping = session.typing;
+  const grouped = typing && priorTyping && typing.key === priorTyping.key
+    && typing.time - priorTyping.time < 1000 && session.undoStack.length > 0;
+  const undoStack = grouped && previous
+    ? [...session.undoStack.slice(0, -1), composePatches(session.undoStack[session.undoStack.length - 1], patch)]
+    : (previous ? [...session.undoStack.slice(-(HISTORY_LIMIT - 1)), patch] : session.undoStack);
   return {
     ...session,
     ...lifecycle,
@@ -432,9 +519,8 @@ export function editSession(session, nextPage) {
     status: session?.status === 'saving'
       ? 'saving'
       : (lifecycle.status === 'conflict' ? 'conflict' : 'ready'),
-    undoStack: previous
-      ? [...session.undoStack.slice(-(HISTORY_LIMIT - 1)), patch]
-      : session.undoStack,
+    undoStack,
+    typing,
   };
 }
 
@@ -449,6 +535,7 @@ export function undoSession(session) {
     draftPage: previous,
     redoStack: [...session.redoStack, patch],
     undoStack: session.undoStack.slice(0, -1),
+    typing: null,
   };
 }
 
@@ -463,6 +550,7 @@ export function redoSession(session) {
     draftPage: next,
     redoStack: session.redoStack.slice(0, -1),
     undoStack: [...session.undoStack.slice(-(HISTORY_LIMIT - 1)), patch],
+    typing: null,
   };
 }
 
@@ -589,27 +677,23 @@ export function acceptSavedSession(
     return settleStaleResponse();
   }
   if (!session.draftPage || !submittedPage || pagesEqual(session.draftPage, submittedPage)) {
-    return createEditorSession(page, revision);
+    const clean = createEditorSession(page, revision);
+    return { ...clean, ...historyAfterSave(session, page) };
   }
 
-  const merged = mergeDraftOntoRemote(
-    submittedPage,
-    session.draftPage,
-    page,
-    session.pendingRemoteIds,
-  );
+  const draftPage = draftAfterSave(submittedPage, session.draftPage, page);
   return {
     ...session,
     basePage: clone(page),
-    dirty: !pagesEqual(page, merged.page),
-    draftPage: merged.page,
+    dirty: !pagesEqual(page, draftPage),
+    draftPage,
     error: null,
     conflictKind: null,
-    pendingRemoteIds: merged.pendingRemoteIds,
-    redoStack: [],
+    pendingRemoteIds: [],
     revision: String(revision || ''),
     status: 'ready',
-    undoStack: historyForRebasedDraft(page, merged.page),
+    ...historyAfterSave(session, draftPage),
+    typing: null,
   };
 }
 
@@ -731,8 +815,12 @@ function assertNeverEditorSessionAction(_action) {
 /** @param {EditorSession} session @param {EditorSessionAction} action @returns {EditorSession} */
 export function editorSessionReducer(session, action) {
   switch (action.type) {
+    case 'restore':
+      return action.session;
     case 'edit':
-      return editSession(session, action.page);
+      return editSession(session, action.page, action.typing);
+    case 'end-typing':
+      return { ...session, typing: null };
     case 'undo':
       return undoSession(session);
     case 'redo':

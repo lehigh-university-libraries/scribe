@@ -211,8 +211,11 @@ type GetAuthMeResponse struct {
 	LogoutUrl     string                 `protobuf:"bytes,4,opt,name=logout_url,json=logoutUrl,proto3" json:"logout_url,omitempty"`
 	User          *AuthUser              `protobuf:"bytes,5,opt,name=user,proto3" json:"user,omitempty"`
 	Workspace     *AuthWorkspace         `protobuf:"bytes,6,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Non-credential browser draft namespace. Review grants must not share the
+	// issuer's personal namespace or another review session's namespace.
+	EditorDraftScope string `protobuf:"bytes,7,opt,name=editor_draft_scope,json=editorDraftScope,proto3" json:"editor_draft_scope,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetAuthMeResponse) Reset() {
@@ -285,6 +288,13 @@ func (x *GetAuthMeResponse) GetWorkspace() *AuthWorkspace {
 		return x.Workspace
 	}
 	return nil
+}
+
+func (x *GetAuthMeResponse) GetEditorDraftScope() string {
+	if x != nil {
+		return x.EditorDraftScope
+	}
+	return ""
 }
 
 type APIKeyRecord struct {
@@ -1246,7 +1256,7 @@ const file_scribe_v1_auth_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04role\x18\x03 \x01(\tR\x04role\"\x12\n" +
-	"\x10GetAuthMeRequest\"\xf3\x01\n" +
+	"\x10GetAuthMeRequest\"\xa1\x02\n" +
 	"\x11GetAuthMeResponse\x12$\n" +
 	"\rauthenticated\x18\x01 \x01(\bR\rauthenticated\x12\x1b\n" +
 	"\tauth_type\x18\x02 \x01(\tR\bauthType\x12\x1b\n" +
@@ -1254,7 +1264,8 @@ const file_scribe_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"logout_url\x18\x04 \x01(\tR\tlogoutUrl\x12'\n" +
 	"\x04user\x18\x05 \x01(\v2\x13.scribe.v1.AuthUserR\x04user\x126\n" +
-	"\tworkspace\x18\x06 \x01(\v2\x18.scribe.v1.AuthWorkspaceR\tworkspace\"\xb0\x02\n" +
+	"\tworkspace\x18\x06 \x01(\v2\x18.scribe.v1.AuthWorkspaceR\tworkspace\x12,\n" +
+	"\x12editor_draft_scope\x18\a \x01(\tR\x10editorDraftScope\"\xb0\x02\n" +
 	"\fAPIKeyRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\x04R\vworkspaceId\x12+\n" +

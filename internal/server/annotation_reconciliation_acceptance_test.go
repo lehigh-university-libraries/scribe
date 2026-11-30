@@ -49,6 +49,35 @@ func TestAnnotationReconciliationPersistsThroughRealConnectSaveReload(t *testing
 		return image, page
 	}
 
+	t.Run("manual order survives two canonical saves", func(t *testing.T) {
+		var leftID, rightID string
+		image, seeded := seed(t, "order", func(pageID, canvasURI string) []any {
+			left := reconciliationAcceptanceAnnotation(t, pageID, "left-line", "line", "left", canvasURI, models.BBox{X1: 0, Y1: 0, X2: 200, Y2: 30})
+			right := reconciliationAcceptanceAnnotation(t, pageID, "right-line", "line", "right", canvasURI, models.BBox{X1: 400, Y1: 0, X2: 600, Y2: 30})
+			leftID, rightID = annStringValue(left, "id"), annStringValue(right, "id")
+			return []any{left,
+				reconciliationAcceptanceAnnotation(t, pageID, "left-word", "word", "left", canvasURI, models.BBox{X1: 0, Y1: 0, X2: 200, Y2: 30}), right,
+				reconciliationAcceptanceAnnotation(t, pageID, "right-word", "word", "right", canvasURI, models.BBox{X1: 400, Y1: 0, X2: 600, Y2: 30})}
+		})
+		draft := wordLifecycleDocument(t, seeded.Payload)
+		original := draft["items"].([]any)
+		draft["items"] = []any{original[2], original[3], original[0], original[1]}
+		saved := wordLifecycleSaveAndReload(t, ctx, client, image.ID, wordLifecycleJSON(t, draft), seeded.Revision)
+		saved = wordLifecycleSaveAndReload(t, ctx, client, image.ID, saved.GetAnnotationPageJson(), saved.GetRevision())
+		persisted := wordLifecycleDocument(t, saved.GetAnnotationPageJson())["items"].([]any)
+		if annStringValue(persisted[0].(map[string]any), "id") != rightID {
+			t.Fatal("canonical save lost manual line order")
+		}
+		owners := assignSpatialWordsToLines(persisted, nil)
+		if len(owners[leftID]) != 1 || len(owners[rightID]) != 1 {
+			t.Fatalf("word ownership changed: %#v", owners)
+		}
+		text, _, _, err := renderAnnotationExport(saved.GetAnnotationPageJson(), 1000, 800, "txt")
+		if err != nil || strings.TrimSpace(text) != "right\nleft" {
+			t.Fatalf("export order=%q, error=%v", text, err)
+		}
+	})
+
 	t.Run("inline token insertion and deletion retain LCS word identities", func(t *testing.T) {
 		var lineID, courseID, catalogID string
 		image, seeded := seed(t, "tokens", func(pageID, canvasURI string) []any {

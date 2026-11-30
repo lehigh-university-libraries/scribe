@@ -482,3 +482,61 @@ it('keeps word-only transcript rows in canonical order', () => {
   expect(transcriptRowsInPageOrder({ type: 'AnnotationPage', items }).map((row) => row.id))
     .toEqual(['first', 'second']);
 });
+
+it('keeps deletion selection in its owning line, then falls back to that line', async () => {
+  const { transformAnnotationWithWords, reorderTranscriptLines } = await import('./iiif');
+  const annotation = (id, kind, x, y, w, text) => ({ id, type: 'Annotation', textGranularity: kind,
+    body: { type: 'TextualBody', value: text }, target: `https://example.test/c#xywh=${x},${y},${w},20` });
+  const line = annotation('line', 'line', 10, 10, 100, 'one two');
+  const one = annotation('one', 'word', 10, 10, 40, 'one');
+  const two = annotation('two', 'word', 60, 10, 40, 'two');
+  const other = annotation('other', 'line', 300, 10, 100, 'other');
+  const block = annotation('region', 'block', 0, 0, 500, 'region');
+  const page = { type: 'AnnotationPage', items: [block, line, one, two, other] };
+  expect(selectionAfterPageTransform(page, { ...page, items: [block, line, one, other] }, ['two'])).toBe('one');
+  expect(selectionAfterPageTransform(page, { ...page, items: [block, line, other] }, ['one'])).toBe('line');
+  const moved = transformAnnotationWithWords(page, 'line', { x: 20, y: 40, w: 100, h: 20 });
+  expect(annotationBBox(moved.items.find(({ id }) => id === 'two'))).toEqual({ x: 70, y: 40, w: 40, h: 20 });
+  expect(moved.items.find(({ id }) => id === 'other')).toBe(other);
+  expect(annotationBBox(two).y).toBe(10);
+  const reordered = reorderTranscriptLines(page, ['other'], 'line');
+  expect(reordered.items.map(({ id }) => id)).toEqual(['region', 'other', 'line', 'one', 'two']);
+  const back = reorderTranscriptLines(reordered, ['line'], 'other');
+  expect(back.items.map(({ id }) => id)).toEqual(page.items.map(({ id }) => id));
+});
+
+it('uses explicit word ownership when overlapping lines are reordered', () => {
+  const line = (id) => ({ id, type: 'Annotation', textGranularity: 'line', target: 'https://example.test/c#xywh=10,10,100,20' });
+  const page = { type: 'AnnotationPage', items: [line('new'), line('owner'), {
+    id: 'word', type: 'Annotation', textGranularity: 'word', target: 'https://example.test/c#xywh=10,10,30,20',
+    partOf: [{ id: 'owner', type: 'Annotation' }],
+  }] };
+  expect(groupAnnotationsForEditor(page).find(({ id }) => id === 'owner').fields[0].id).toBe('word');
+  expect(groupAnnotationsForEditor(page).find(({ id }) => id === 'new').granularity).toBe('line');
+});
+
+it('falls back to a surviving word row after the last line is deleted', () => {
+  const line = { id: 'last-line', textGranularity: 'line', target: 'https://example.test/c#xywh=0,0,100,20' };
+  const word = { id: 'loose-word', textGranularity: 'word', target: 'https://example.test/c#xywh=500,500,50,20' };
+  const block = { id: 'region', textGranularity: 'block' };
+  expect(selectionAfterPageTransform({ items: [line, word, block] }, { items: [word, block] }, ['last-line'])).toBe('loose-word');
+});
+
+it('uses spread metadata and the detector left edge for headings and reorder policy', async () => {
+  const { letterSpreadRegions, spreadRegionForBBox, reorderTranscriptLines } = await import('./iiif');
+  const blocks = [0, 1].map((index) => ({ id: `page-${index}`, textGranularity: 'block',
+    body: { type: 'TextualBody', value: `Page ${index + 1}` },
+    target: `https://example.test/c#xywh=${index * 1000},0,1000,1400` }));
+  const left = { id: 'left', textGranularity: 'line', target: 'https://example.test/c#xywh=100,50,500,20' };
+  const crossing = { id: 'crossing', textGranularity: 'line', target: 'https://example.test/c#xywh=900,100,400,20' };
+  const right = { id: 'right', textGranularity: 'line', target: 'https://example.test/c#xywh=1150,50,500,20' };
+  const unmarked = { items: [...blocks, left, crossing, right] };
+  expect(letterSpreadRegions(unmarked)).toEqual([]);
+  expect(reorderTranscriptLines(unmarked, ['left'], 'right', true)).not.toBe(unmarked);
+  const page = { items: [...blocks.map((block, index) => ({ ...block, body: { type: 'TextualBody', value: '' }, label: { none: [`Page ${index + 1}`] } })), left, crossing, right] };
+  const regions = letterSpreadRegions(page);
+  expect(regions.map(({ label }) => label)).toEqual(['Page 1', 'Page 2']);
+  expect(spreadRegionForBBox(regions, annotationBBox(crossing)).id).toBe('page-0');
+  expect(reorderTranscriptLines(page, ['crossing'], 'right', true)).toBe(page);
+  expect(reorderTranscriptLines(page, ['crossing'], 'left')).not.toBe(page);
+});

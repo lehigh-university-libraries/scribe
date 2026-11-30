@@ -197,6 +197,18 @@ async function initializePlugin(structural = false) {
       target: `${canvasA}#xywh=pixel:${x},${y},350,8`,
     }));
   }
+  function rekeyFixtureWords(page, revision) {
+    if (!new URLSearchParams(window.location.search).has('rekey-words')) return page;
+    const line = page.items.find((item) => item.textGranularity === 'line');
+    const words = annotationValue(line).split(/\s+/).filter(Boolean).map((text, index) => ({
+      ...annotation(`${line.id}-word-${revision}-${index}`, text), textGranularity: 'word',
+      target: `${canvasA}#xywh=pixel:${100 + index * 70},110,65,30`,
+    }));
+    return { ...page, items: [line, ...words] };
+  }
+  if (new URLSearchParams(window.location.search).has('rekey-words')) {
+    const snapshot = pluginState.get('1001'); snapshot.page = rekeyFixtureWords(snapshot.page, snapshot.revision);
+  }
   const client = {
     async enrichAnnotation(itemImageId, scope, annotationJson, contextId) {
       const submitted = parseIIIFJSON(annotationJson);
@@ -218,6 +230,7 @@ async function initializePlugin(structural = false) {
     async saveAnnotationPage(itemImageId, annotationPageJson, expectedRevision) {
       const key = String(itemImageId);
       pluginSaveItemImageIds.push(key);
+      if (new URLSearchParams(window.location.search).has('slow-save')) await new Promise((resolve) => setTimeout(resolve, 800));
       const snapshot = pluginState.get(key);
       if (!snapshot || snapshot.revision !== String(expectedRevision)) {
         const error = new Error("revision conflict");
@@ -225,7 +238,7 @@ async function initializePlugin(structural = false) {
         throw error;
       }
       const next = {
-        page: parseIIIFJSON(annotationPageJson),
+        page: rekeyFixtureWords(parseIIIFJSON(annotationPageJson), String(BigInt(snapshot.revision) + 1n)),
         revision: (BigInt(snapshot.revision) + 1n).toString(),
       };
       pluginState.set(key, next);
@@ -282,6 +295,7 @@ async function initializePlugin(structural = false) {
     client,
     (canvasId) => ({
       contextId: "1",
+      getEditorCharacters: async () => ["ſ", "ꝑ", "⁊"],
       itemImageId: registry.itemImageIdForCanvas(canvasId),
       windowId: "plugin-window",
     }),
@@ -699,7 +713,7 @@ async function runPersistenceScenario() {
   sessionB = rebaseSession(sessionB, latest.page, latest.revision);
 
   return {
-    backend: useBackend ? "connect-mariadb" : "memory",
+    backend: useBackend ? "connect-mysql" : "memory",
     conflictMessage,
     conflictName,
     conflictedDraftDirty: sessionIsDirty(sessionB),
@@ -950,7 +964,55 @@ function turnPluginCanvas(canvasId) {
   store.dispatch(pluginSetCanvas("plugin-window", canvasId));
 }
 
+
+async function runDraftJournalScenario() {
+  const { clearDrafts, startDraftJournal, readDraft, writeDraft } = await import("../../mirador-scribe/src/editor/draftJournal");
+  await clearDrafts();
+  await startDraftJournal();
+  const base = page([annotation('line-1', 'base')]);
+  base.counter = new String('9007199254740993');
+  const session = editSession(createEditorSession(base, '1'), { ...base, items: [annotation('line-1', 'recovered')] });
+  await writeDraft('workspace-a:user-a:canvas-1', session);
+  const restored = await readDraft('workspace-a:user-a:canvas-1');
+  await writeDraft('workspace-a:user-a:canvas-1', session, 'other-tab');
+  await writeDraft('workspace-a:user-a:canvas-1', createEditorSession(base, '2'));
+  if (!(await readDraft('workspace-a:user-a:canvas-1', 'other-tab'))) throw new Error('One tab erased another tab');
+  await writeDraft('workspace-a:user-a:canvas-1', createEditorSession(base, '2'), 'other-tab');
+  await writeDraft('workspace-a:user-a:canvas-1', session);
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('scribe-editor-drafts', 1);
+    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+  });
+  const metadata = async (record, remove = false) => new Promise((resolve, reject) => {
+    const tx = db.transaction('usage', 'readwrite');
+    if (remove) tx.objectStore('usage').delete(record.key); else tx.objectStore('usage').put(record);
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+  });
+  await metadata({ key: 'full', scope: 'another-user', savedAt: Date.now(), bytes: 450000000 });
+  let full = false;
+  try { await writeDraft('workspace-a:user-a:canvas-1', session); } catch { full = true; }
+  if (!full || !(await readDraft('workspace-a:user-a:canvas-1'))) throw new Error('Quota did not preserve existing draft');
+  await metadata({ key: 'full' }, true);
+  await writeDraft('expired', session, 'old');
+  await metadata({ key: JSON.stringify(['expired', 'old']), scope: 'expired', bytes: 100, savedAt: Date.now() - 7 * 86400000 });
+  if (await readDraft('expired', 'old')) throw new Error('Expired draft was restored');
+  db.close();
+  const otherScope = await readDraft('workspace-b:user-a:canvas-1');
+  const { stringifyIIIFJSON } = await import("../../mirador-scribe/src/utils/json");
+  await writeDraft('workspace-a:user-a:canvas-1', createEditorSession(base, '2'));
+  const clean = await readDraft('workspace-a:user-a:canvas-1');
+  await writeDraft('workspace-a:user-a:canvas-1', session);
+  await clearDrafts();
+  const signedOut = await readDraft('workspace-a:user-a:canvas-1');
+  let staleWriterBlocked = false;
+  try { await writeDraft('workspace-a:user-a:canvas-1', session); }
+  catch { staleWriterBlocked = true; }
+  if (!staleWriterBlocked) throw new Error('Signed-out tab repopulated the journal');
+  return { text: restored.page.items[0].body[0].value, lossless: stringifyIIIFJSON(restored.page).includes('9007199254740993'), otherScope, clean, signedOut };
+}
+
 globalThis.__scribeBrowserHarness = {
+  runDraftJournalScenario,
   backgroundSnapshot,
   finishPluginSplit,
   geometryRoundTrip,

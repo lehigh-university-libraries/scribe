@@ -50,6 +50,8 @@ export async function logout(): Promise<void> {
   if (!response.ok) {
     throw new Error(`failed to logout (${response.status})`);
   }
+  const { clearDrafts } = await import("mirador-scribe");
+  await clearDrafts();
 }
 
 export async function listAPIKeys(): Promise<APIKeyRecord[]> {

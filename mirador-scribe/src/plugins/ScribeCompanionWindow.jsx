@@ -3,8 +3,10 @@ import PropTypes from 'prop-types';
 import {
   receiveAnnotation as receiveAnnotationAction,
   selectAnnotation as selectAnnotationAction,
+  setNextCanvas,
+  setPreviousCanvas,
 } from 'mirador';
-import ScribeActionPanel from '../components/ScribeActionPanel';
+import ScribeActionPanel, { ShortcutLegend } from '../components/ScribeActionPanel';
 import { activeCanvasEventDetail, dispatchActiveCanvasEvent, resolveActiveCanvasState } from './activeCanvas';
 import { sessionIsDirty } from '../editor/session';
 import {
@@ -21,6 +23,7 @@ import {
   recordEditOperation,
 } from '../editor/editMetrics';
 import { imageBBoxContainsCenter, wordBBoxBesideSelection } from '../editor/geometry';
+import { nextReviewAnnotation } from '../editor/review';
 import { editorKeyboardCommand } from '../editor/keyboard';
 import {
   annotationBBox,
@@ -49,6 +52,7 @@ import { useAnnotationCreationBridge } from './useAnnotationCreationBridge';
 import { useInlineEditorBridge } from './useInlineEditorBridge';
 import { useAnnotationMutationBridge } from './useAnnotationMutationBridge';
 import { useEditorRequestBridge, useViewportBridge } from './useEditorRequestBridge';
+import { useDocumentEvent } from './useDocumentEvent';
 
 /**
  * @typedef {import('../types/scribe').AnnotationCorrectionMetric} AnnotationCorrectionMetric
@@ -71,6 +75,7 @@ import { useEditorRequestBridge, useViewportBridge } from './useEditorRequestBri
  * @property {string} selectedAnnotationId
  * @property {IIIFAnnotationPage | null} serverPage
  * @property {string} windowId
+ * @property {(windowId: string, direction: number) => unknown} [turnPage]
  * @typedef {{ windowId: string }} WindowOwnProps
  * @typedef {(action: Record<string, unknown>) => unknown} MiradorDispatch
  */
@@ -88,6 +93,7 @@ export function ScribeCompanionWindow({
   id,
   isFocusedWindow,
   receiveAnnotation,
+  turnPage = () => {},
   selectAnnotation,
   selectedAnnotationId,
   serverPage,
@@ -101,6 +107,9 @@ export function ScribeCompanionWindow({
     setOperationBusyState(value);
   }
   const [statusMessage, setStatusMessage] = useState('');
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [editorCharacters, setEditorCharacters] = useState(/** @type {string[]} */ ([]));
+  const [reviewedIds, setReviewedIds] = useState(/** @type {string[]} */ ([]));
   const [sessionCache, setSessionCache] = useState(() => (
     createEditorSessionCache(canvasId, serverPage || null)
   ));
@@ -119,7 +128,18 @@ export function ScribeCompanionWindow({
     () => editorSessionForCanvas(sessionCache, canvasId),
     [canvasId, sessionCache],
   );
-  const isBusy = operationBusy || session.status === 'loading' || session.status === 'saving';
+  useEffect(() => {
+    setReviewedIds(adapterFactory?.(canvasId)?.reviewedIds || []);
+  }, [adapterFactory, canvasId, session.revision]);
+  useEffect(() => {
+    let active = true;
+    setEditorCharacters([]);
+    void adapterFactory?.(canvasId)?.getEditorCharacters?.().then((characters) => {
+      if (active) setEditorCharacters(characters);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [adapterFactory, canvasId]);
+  const isBusy = operationBusy || session.status === 'loading';
   const revisionConflict = session.status === 'conflict';
   /** @param {EditorSessionAction} action @param {string} [targetCanvasId] @returns {EditorSessionCache} */
   const dispatchSession = (action, targetCanvasId = canvasId) => (
@@ -172,16 +192,16 @@ export function ScribeCompanionWindow({
   // edits never leave Mirador overlays showing an older server page.
   useEffect(() => {
     if (!canvasId || !localPage?.id) return;
-    receiveAnnotation(canvasId, localPage.id, localPage);
+    const pageId = localPage.id;
+    const frame = requestAnimationFrame(() => receiveAnnotation(canvasId, pageId, localPage));
+    return () => cancelAnimationFrame(frame);
   }, [canvasId, localPage, receiveAnnotation]);
 
   /** @param {string} [targetCanvasId] @returns {boolean} */
   function editingIsBlocked(targetCanvasId = canvasId) {
     const targetSession = editorSessionForCanvas(sessionCacheRef.current, targetCanvasId);
     return operationBusyRef.current
-      || saveInFlightRef.current
-      || targetSession.status === 'loading'
-      || targetSession.status === 'saving';
+      || targetSession.status === 'loading';
   }
 
   /** @returns {ScribeAdapterLike} */
@@ -324,7 +344,7 @@ export function ScribeCompanionWindow({
     applyTransformResult,
     canSplitLine,
     canvasId,
-    editingIsBlocked,
+    editingIsBlocked: (targetCanvasId) => saveInFlightRef.current || editingIsBlocked(targetCanvasId),
     focusedWordAnnotationId,
     localPage,
     recordOperation,
@@ -350,13 +370,13 @@ export function ScribeCompanionWindow({
 
   // Text arriving on a page whose overlay is off (a fresh upload finishing
   // its automatic transcription, or opening an already transcribed page)
-  // turns the read overlay on once so the transcription is visible without
+  // turns the transcript pane on once so the transcription is visible without
   // a further click. An explicit mode choice is never overridden.
   useEffect(() => {
     if (!hasPageText) return;
     if (autoReadCanvasesRef.current.has(canvasId)) return;
     autoReadCanvasesRef.current.add(canvasId);
-    if (overlayMode === 'none' && !drawMode) setOverlayMode('read');
+    if (overlayMode === 'none' && !drawMode) setOverlayMode('transcript');
   }, [canvasId, drawMode, hasPageText, overlayMode]);
 
   useEffect(() => {
@@ -416,16 +436,38 @@ export function ScribeCompanionWindow({
       if (event.defaultPrevented || !isFocusedWindow) return;
       const command = editorKeyboardCommand(event);
       if (!command) return;
+      const input = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null;
+      if ((command === 'undo' || command === 'redo') && input
+        && !input.matches('[data-scribe-transcript-row]') && !input.closest('[data-scribe-inline-editor]')) return;
+      const caret = input ? { start: input.selectionStart, end: input.selectionEnd } : null;
       event.preventDefault();
-      if (command === 'save') {
+      if (command === 'help') {
+        setShowShortcuts(true);
+      } else if (command === 'next-doubtful' || command === 'previous-doubtful') {
+        const next = nextReviewAnnotation(localPage, focusedWordAnnotationId || effectiveSelectedAnnotationId,
+          reviewedIds, command === 'next-doubtful' ? 1 : -1);
+        if (next?.id) {
+          document.dispatchEvent(new CustomEvent('scribe:select-annotation', { detail: {
+            canvasId, windowId, annotationId: next.id, focusAnnotationId: isWordAnnotation(next) ? next.id : '',
+            overlayMode: overlayMode === 'transcript' ? 'transcript' : 'edit',
+          } }));
+        } else setStatusMessage('No doubtful words with confidence scores on this page.');
+      } else if (command === 'save') {
         void handleSave();
+      } else if (command === 'next-page' || command === 'previous-page') {
+        void performSaveAllDirty().then((result) => {
+          if (result.ok) turnPage(windowId, command === 'next-page' ? 1 : -1);
+        });
       } else if (command === 'undo') {
         handleUndo();
+        if (input && caret) requestAnimationFrame(() => input.setSelectionRange(caret.start, caret.end));
       } else if (command === 'redo') {
         handleRedo();
+        if (input && caret) requestAnimationFrame(() => input.setSelectionRange(caret.start, caret.end));
       } else if (command === 'delete') {
         if (deleteTarget) handleDelete(deleteTarget.id);
       } else if (command === 'dismiss-overlay') {
+        if (showShortcuts) { setShowShortcuts(false); return; }
         selectOverlayMode('none');
       } else if (command === 'edit-overlay') {
         selectOverlayMode('edit');
@@ -452,7 +494,7 @@ export function ScribeCompanionWindow({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [adapterFactory, batchTranscriptionActive, canvasId, deleteTarget, focusedWordAnnotationId, hasPageLines, isBusy, isFocusedWindow, localPage, selectedAnnotation, structuralEdits]);
+  }, [adapterFactory, batchTranscriptionActive, canvasId, deleteTarget, focusedWordAnnotationId, hasPageLines, isBusy, isFocusedWindow, localPage, overlayMode, reviewedIds, selectedAnnotation, showShortcuts, structuralEdits]);
 
   useEffect(() => {
     document.dispatchEvent(new CustomEvent('scribe:set-draw-mode', {
@@ -473,6 +515,8 @@ export function ScribeCompanionWindow({
         canvasId,
         drawMode,
         focusedWordAnnotationId,
+        reviewedIds,
+        editorCharacters,
         hasRevision: Boolean(String(session.revision || '').trim()),
         inlineEditorVisible,
         isBusy,
@@ -504,6 +548,8 @@ export function ScribeCompanionWindow({
     effectiveSelectedAnnotationId,
     focusedWordAnnotationId,
     inlineEditorVisible,
+    editorCharacters,
+    reviewedIds,
     isBusy,
     localPage,
     overlayMode,
@@ -661,6 +707,7 @@ export function ScribeCompanionWindow({
   }
 
   const {
+    persistenceStatus,
     handleSave,
     performSave,
     performSaveAllDirty,
@@ -677,6 +724,61 @@ export function ScribeCompanionWindow({
     setOperationBusy,
     setStatusMessage,
     syncPage,
+  });
+
+  const reviewQueue = useRef(/** @type {Map<string, { ids: Map<string, boolean>, signatures: Map<string, string>, nextPage: boolean }>} */ (new Map()));
+  const reviewBusy = useRef(false);
+  const flushReviews = useRef(async () => {});
+  flushReviews.current = async () => {
+    if (reviewBusy.current || saveInFlightRef.current) return;
+    reviewBusy.current = true;
+    try {
+      for (const [id, pending] of reviewQueue.current) {
+        const current = editorSessionForCanvas(sessionCacheRef.current, id);
+        if (current.dirty || !current.revision || current.status !== 'ready') continue;
+        const adapter = adapterFactory?.(id);
+        if (!adapter?.setLineReview) continue;
+        for (const key of pending.ids.keys()) {
+          const line = current.draftPage?.items.find((annotation) => annotation.id === key);
+          const signature = line ? JSON.stringify([annotationText(line), annotationBBox(line)]) : '';
+          if (signature !== pending.signatures.get(key)) { pending.ids.delete(key); pending.nextPage = false; }
+        }
+        for (const reviewed of [true, false]) {
+          const ids = [...pending.ids].filter(([, value]) => value === reviewed).map(([key]) => key);
+          if (!ids.length) continue;
+          try {
+            const accepted = await adapter.setLineReview(current.revision, ids, reviewed);
+            for (const key of ids) if (pending.ids.get(key) === reviewed) pending.ids.delete(key);
+            if (activeCanvasRef.current === id) setReviewedIds(accepted);
+          } catch {
+            setStatusMessage('Line review queued. It will retry when the page is saved and the connection recovers.');
+            return;
+          }
+        }
+        if (!pending.ids.size) {
+          reviewQueue.current.delete(id);
+          if (pending.nextPage && activeCanvasRef.current === id) turnPage(windowId, 1);
+        }
+      }
+    } finally { reviewBusy.current = false; }
+  };
+  useEffect(() => {
+    const timer = window.setInterval(() => { void flushReviews.current(); }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useDocumentEvent('scribe:review-lines', (event) => {
+    const detail = /** @type {CustomEvent<{ windowId: string, canvasId: string, annotationIds: string[], reviewed: boolean, nextPage?: boolean }>} */ (event).detail;
+    if (detail.windowId !== windowId || detail.canvasId !== canvasId) return;
+    if (!adapterFactory?.(canvasId)?.setLineReview) { setStatusMessage('Line review is unavailable.'); return; }
+    const pending = reviewQueue.current.get(canvasId) || { ids: new Map(), signatures: new Map(), nextPage: false };
+    for (const id of detail.annotationIds) {
+      pending.ids.set(id, detail.reviewed);
+      const line = localPage?.items.find((annotation) => annotation.id === id);
+      pending.signatures.set(id, line ? JSON.stringify([annotationText(line), annotationBBox(line)]) : '');
+    }
+    pending.nextPage ||= Boolean(detail.nextPage);
+    reviewQueue.current.set(canvasId, pending);
+    void performSave().then(() => flushReviews.current());
   });
 
   const { handlePublish } = useEditorPublish({
@@ -709,13 +811,19 @@ export function ScribeCompanionWindow({
     windowId,
   });
 
+  useDocumentEvent('scribe:end-typing', (event) => {
+    if (event instanceof CustomEvent && event.detail.windowId === windowId && event.detail.canvasId === canvasId) dispatchSession({ type: 'end-typing' });
+  });
+
   useInlineEditorBridge({
     canvasId,
     effectiveSelectedAnnotationId,
     editingIsBlocked,
     handleSave,
     localPage,
-    pushHistory,
+    pushHistory: (page, typingKey) => {
+      dispatchSession({ page, type: 'edit', typing: typingKey ? { key: typingKey, time: Date.now() } : undefined });
+    },
     recordOperation,
     selectedAnnotation,
     selectAnnotation,
@@ -737,7 +845,7 @@ export function ScribeCompanionWindow({
     pushHistory(nextPage);
     recordOperation('delete');
     const nextSelection = selectionAfterPageTransform(localPage, nextPage, [annotationId]);
-    setFocusedWordAnnotationId('');
+    setFocusedWordAnnotationId(nextPage.items.some((item) => item.id === nextSelection && isWordAnnotation(item)) ? nextSelection : '');
     if (nextSelection) {
       preferredSelectionRef.current = nextSelection;
       selectAnnotation(windowId, nextSelection);
@@ -845,6 +953,11 @@ export function ScribeCompanionWindow({
   }
 
   return (
+    <>
+    {showShortcuts ? <dialog ref={(node) => { if (node && !node.open) node.showModal(); }} aria-label="Keyboard shortcuts" onCancel={() => setShowShortcuts(false)} style={{ position: 'fixed', zIndex: 2000, top: '10%', maxHeight: '75vh', overflow: 'auto' }}>
+      <button type="button" autoFocus onClick={() => setShowShortcuts(false)}>Close shortcuts</button>
+      <ShortcutLegend expanded />
+    </dialog> : null}
     <ScribeActionPanel
       annotations={annotations}
       batchTranscriptionActive={batchTranscriptionActive}
@@ -880,10 +993,11 @@ export function ScribeCompanionWindow({
       revisionConflict={revisionConflict}
       selectedAnnotation={selectedAnnotation}
       selectedGranularity={selectedGranularity}
-      statusMessage={statusMessage}
+      statusMessage={statusMessage || (persistenceStatus !== 'All changes saved' ? persistenceStatus : '') || (sessionIsDirty(session) ? 'Unsaved changes · Auto-save on' : 'All changes saved · Auto-save on')}
       structuralEdits={structuralEdits}
       windowId={windowId}
     />
+    </>
   );
 }
 
@@ -918,6 +1032,8 @@ function mapStateToProps(state, { windowId }) {
 
 /** @param {MiradorDispatch} dispatch */
 const mapDispatchToProps = (dispatch) => ({
+  /** @param {string} targetWindowId @param {number} direction */
+  turnPage: (targetWindowId, direction) => dispatch(direction === 1 ? setNextCanvas(targetWindowId) : setPreviousCanvas(targetWindowId)),
   /** @param {string} targetId @param {string} annotationId @param {IIIFAnnotationPage} annotationJson */
   receiveAnnotation: (targetId, annotationId, annotationJson) => dispatch(
     receiveAnnotationAction(targetId, annotationId, annotationJson),

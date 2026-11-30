@@ -502,6 +502,11 @@ func deleteItemResourceGraph(ctx context.Context, queries *db.Queries, workspace
 	}); err != nil {
 		return fmt.Errorf("delete ground truth: %w", err)
 	}
+	if err := queries.DeleteLineReviewsForItemResourceGraph(ctx, db.DeleteLineReviewsForItemResourceGraphParams{
+		WorkspaceID: workspaceID, ItemID: itemID, ItemImageID: imageID,
+	}); err != nil {
+		return fmt.Errorf("delete line reviews: %w", err)
+	}
 	if err := queries.DeleteAnnotationPagesForItemResourceGraph(ctx, db.DeleteAnnotationPagesForItemResourceGraphParams{
 		WorkspaceID: workspaceID,
 		ItemID:      itemID,

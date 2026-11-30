@@ -31,6 +31,9 @@ message GetAuthMeResponse {
   string logout_url = 4;
   AuthUser user = 5;
   AuthWorkspace workspace = 6;
+  // Non-credential browser draft namespace. Review grants must not share the
+  // issuer's personal namespace or another review session's namespace.
+  string editor_draft_scope = 7;
 }
 
 message APIKeyRecord {

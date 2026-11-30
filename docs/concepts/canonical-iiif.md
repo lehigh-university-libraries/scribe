@@ -94,3 +94,42 @@ This separation makes cache and privacy behavior explicit. Owners can continue
 editing revision `N+1` while anonymous IIIF clients safely dereference
 published revision `N`. The next publish compares against `N+1`, so a
 concurrent correction cannot be mislabeled or accidentally exposed.
+
+## Reading order and ownership
+
+Canonical line item order is reading order, including manual transcript reordering.
+Word `partOf` references identify owning line Annotations within the same page
+and Canvas; save preserves committed ownership by ID before spatial inference
+for new words. Ownership no longer requires committed lines to precede newly
+drawn lines. Generic word matching by vertical overlap is insufficient for
+columns; Scribe applies its ownership rule at the export boundary.
+
+Detected letter spreads remain one Canvas with two labelled text blocks. Image
+geometry determines physical region membership; changing reading order alone
+does not move a line to the other half of the scan.
+
+Detected spread block labels (`label.none`: Page 1 / Page 2) are display metadata
+and are not written into supplementing OCR bodies. Transcription text resembling
+a page label is never a spread signal. Mixed line/word exports clear generic
+word matches on every canonical line before applying Scribe ownership, so a
+wordless line cannot borrow and duplicate a neighbour's words.
+
+Display-only spread blocks retain their export geometry even while their OCR
+bodies are empty. Derived spread regions use the same line-left-edge assignment
+as detection and editor headings, including after a box moves across the fold.
+
+## Confidence and line review
+
+OCR TextualBodies may carry the absolute extension property
+`https://github.com/lehigh-university-libraries/scribe/ns#confidence`, a provider
+confidence in (0, 1]. Zero remains omitted because the upstream OCR structures
+also use zero for missing confidence. An absolute IRI avoids requiring an
+undeclared JSON-LD prefix. Retyping the body removes that provenance; unknown
+properties still round-trip. Confidence is not a human review decision.
+
+Reviewed state is separate workflow metadata in `annotation_line_reviews`,
+scoped by workspace and item image. A marker fingerprints the complete native
+line Annotation and only applies while that fingerprint matches. Corrections
+invalidate the affected line's marker without changing unrelated review state.
+`SetLineReview` is a revision-fenced, authorized Connect mutation. The canonical
+page and public IIIF exports do not acquire human-review flags.

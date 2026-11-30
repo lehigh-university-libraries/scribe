@@ -252,6 +252,8 @@ SELECT
     SELECT COALESCE(SUM(OCTET_LENGTH(gt.payload) + OCTET_LENGTH(gt.original_page) + OCTET_LENGTH(gt.transcript)), 0)
     FROM annotation_ground_truth gt WHERE gt.workspace_id = w.id
   ) + (
+    SELECT COUNT(*) * 128 FROM annotation_line_reviews lr WHERE lr.workspace_id = w.id
+  ) + (
     SELECT COALESCE(SUM(OCTET_LENGTH(a.payload)), 0)
     FROM annotations a
     WHERE a.workspace_id = w.id
@@ -313,6 +315,9 @@ FROM (
   WHERE ap.workspace_id = sqlc.arg(workspace_id)
     AND ap.item_image_id = sqlc.arg(item_image_id)
   UNION ALL
+  SELECT 128 FROM annotation_line_reviews lr
+  WHERE lr.workspace_id = sqlc.arg(workspace_id) AND lr.item_image_id = sqlc.arg(item_image_id)
+  UNION ALL
   SELECT OCTET_LENGTH(gt.payload) + OCTET_LENGTH(gt.original_page) + OCTET_LENGTH(gt.transcript)
   FROM annotation_ground_truth gt
   WHERE gt.workspace_id = sqlc.arg(workspace_id) AND gt.item_image_id = sqlc.arg(item_image_id)
@@ -358,6 +363,9 @@ FROM (
   SELECT OCTET_LENGTH(gt.payload) + OCTET_LENGTH(gt.original_page) + OCTET_LENGTH(gt.transcript)
   FROM annotation_ground_truth gt JOIN item_images ii ON ii.id = gt.item_image_id
   WHERE gt.workspace_id = sqlc.arg(workspace_id) AND ii.item_id = sqlc.arg(item_id)
+  UNION ALL
+  SELECT 128 FROM annotation_line_reviews lr JOIN item_images ii ON ii.id = lr.item_image_id
+  WHERE lr.workspace_id = sqlc.arg(workspace_id) AND ii.item_id = sqlc.arg(item_id)
   UNION ALL
   SELECT OCTET_LENGTH(a.payload)
   FROM annotations a

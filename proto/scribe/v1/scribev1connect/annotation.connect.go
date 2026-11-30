@@ -33,6 +33,9 @@ const (
 	// AnnotationServiceGetAnnotationPageProcedure is the procedure name of the AnnotationService's
 	// GetAnnotationPage RPC.
 	AnnotationServiceGetAnnotationPageProcedure = "/scribe.v1.AnnotationService/GetAnnotationPage"
+	// AnnotationServiceSetLineReviewProcedure is the procedure name of the AnnotationService's
+	// SetLineReview RPC.
+	AnnotationServiceSetLineReviewProcedure = "/scribe.v1.AnnotationService/SetLineReview"
 	// AnnotationServiceSaveAnnotationPageProcedure is the procedure name of the AnnotationService's
 	// SaveAnnotationPage RPC.
 	AnnotationServiceSaveAnnotationPageProcedure = "/scribe.v1.AnnotationService/SaveAnnotationPage"
@@ -88,6 +91,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_scribe_v1_annotation_proto.Services().ByName("AnnotationService").Methods().ByName("GetAnnotationPage"),
 			Procedure:  AnnotationServiceGetAnnotationPageProcedure,
+		}
+	})
+	annotationServiceSetLineReviewSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_scribe_v1_annotation_proto.Services().ByName("AnnotationService").Methods().ByName("SetLineReview"),
+			Procedure:  AnnotationServiceSetLineReviewProcedure,
 		}
 	})
 	annotationServiceSaveAnnotationPageSpec = sync.OnceValue(func() connect.Spec {
@@ -174,6 +184,7 @@ type AnnotationServiceClient interface {
 	MarkGroundTruth(context.Context, *v1.MarkGroundTruthRequest) (*v1.MarkGroundTruthResponse, error)
 	ExportGroundTruth(context.Context, *v1.ExportGroundTruthRequest) (*v1.ExportGroundTruthResponse, error)
 	GetAnnotationPage(context.Context, *v1.GetAnnotationPageRequest) (*v1.GetAnnotationPageResponse, error)
+	SetLineReview(context.Context, *v1.SetLineReviewRequest) (*v1.SetLineReviewResponse, error)
 	SaveAnnotationPage(context.Context, *v1.SaveAnnotationPageRequest) (*v1.SaveAnnotationPageResponse, error)
 	SearchAnnotations(context.Context, *v1.SearchAnnotationsRequest) (*v1.SearchAnnotationsResponse, error)
 	GetAnnotation(context.Context, *v1.GetAnnotationRequest) (*v1.GetAnnotationResponse, error)
@@ -201,6 +212,7 @@ type AnnotationServiceHandler interface {
 	MarkGroundTruth(context.Context, *v1.MarkGroundTruthRequest) (*v1.MarkGroundTruthResponse, error)
 	ExportGroundTruth(context.Context, *v1.ExportGroundTruthRequest) (*v1.ExportGroundTruthResponse, error)
 	GetAnnotationPage(context.Context, *v1.GetAnnotationPageRequest) (*v1.GetAnnotationPageResponse, error)
+	SetLineReview(context.Context, *v1.SetLineReviewRequest) (*v1.SetLineReviewResponse, error)
 	SaveAnnotationPage(context.Context, *v1.SaveAnnotationPageRequest) (*v1.SaveAnnotationPageResponse, error)
 	SearchAnnotations(context.Context, *v1.SearchAnnotationsRequest) (*v1.SearchAnnotationsResponse, error)
 	GetAnnotation(context.Context, *v1.GetAnnotationRequest) (*v1.GetAnnotationResponse, error)
@@ -225,6 +237,7 @@ func RegisterAnnotationServiceHandler(server *connect.Server, svc AnnotationServ
 		connect.Method{Spec: annotationServiceMarkGroundTruthSpec(), Handler: adapter.markGroundTruth},
 		connect.Method{Spec: annotationServiceExportGroundTruthSpec(), Handler: adapter.exportGroundTruth},
 		connect.Method{Spec: annotationServiceGetAnnotationPageSpec(), Handler: adapter.getAnnotationPage},
+		connect.Method{Spec: annotationServiceSetLineReviewSpec(), Handler: adapter.setLineReview},
 		connect.Method{Spec: annotationServiceSaveAnnotationPageSpec(), Handler: adapter.saveAnnotationPage},
 		connect.Method{Spec: annotationServiceSearchAnnotationsSpec(), Handler: adapter.searchAnnotations},
 		connect.Method{Spec: annotationServiceGetAnnotationSpec(), Handler: adapter.getAnnotation},
@@ -252,6 +265,10 @@ func (UnimplementedAnnotationServiceHandler) ExportGroundTruth(context.Context, 
 
 func (UnimplementedAnnotationServiceHandler) GetAnnotationPage(context.Context, *v1.GetAnnotationPageRequest) (*v1.GetAnnotationPageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "scribe.v1.AnnotationService.GetAnnotationPage is not implemented")
+}
+
+func (UnimplementedAnnotationServiceHandler) SetLineReview(context.Context, *v1.SetLineReviewRequest) (*v1.SetLineReviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "scribe.v1.AnnotationService.SetLineReview is not implemented")
 }
 
 func (UnimplementedAnnotationServiceHandler) SaveAnnotationPage(context.Context, *v1.SaveAnnotationPageRequest) (*v1.SaveAnnotationPageResponse, error) {
@@ -321,6 +338,14 @@ func (c *annotationServiceClient) ExportGroundTruth(ctx context.Context, req *v1
 func (c *annotationServiceClient) GetAnnotationPage(ctx context.Context, req *v1.GetAnnotationPageRequest) (*v1.GetAnnotationPageResponse, error) {
 	var res v1.GetAnnotationPageResponse
 	if err := c.client.CallUnary(ctx, annotationServiceGetAnnotationPageSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *annotationServiceClient) SetLineReview(ctx context.Context, req *v1.SetLineReviewRequest) (*v1.SetLineReviewResponse, error) {
+	var res v1.SetLineReviewResponse
+	if err := c.client.CallUnary(ctx, annotationServiceSetLineReviewSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -446,6 +471,18 @@ func (h annotationServiceHandler) getAnnotationPage(ctx context.Context, _ conne
 		return err
 	}
 	res, err := h.svc.GetAnnotationPage(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h annotationServiceHandler) setLineReview(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetLineReviewRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetLineReview(ctx, &req)
 	if err != nil {
 		return err
 	}

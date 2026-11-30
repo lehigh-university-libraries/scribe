@@ -655,3 +655,25 @@ func TestLeastPrivilegedWorkspaceRole(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorDraftNamespacesSeparateReviewSessionsFromIssuer(t *testing.T) {
+	manager := &Manager{}
+	principals := []Principal{
+		{Authenticated: true, WorkspaceID: 3, UserID: 7},
+		{Authenticated: true, WorkspaceID: 4, UserID: 7},
+		{Authenticated: true, WorkspaceID: 3, UserID: 7, AuthType: "review_session", EditorDraftScope: "review:3:100"},
+		{Authenticated: true, WorkspaceID: 3, UserID: 7, AuthType: "review_session", EditorDraftScope: "review:3:101"},
+	}
+	scopes := make(map[string]bool)
+	for _, principal := range principals {
+		response, err := manager.GetAuthMe(WithPrincipal(context.Background(), principal), &scribev1.GetAuthMeRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := response.GetEditorDraftScope()
+		if scope == "" || scopes[scope] {
+			t.Fatalf("draft namespace reused: %q", scope)
+		}
+		scopes[scope] = true
+	}
+}
