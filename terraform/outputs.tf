@@ -4,8 +4,8 @@ locals {
     # hostnames. Persist and publish only the authority used by PUBLIC_BASE_URL
     # so browser navigation, OAuth, IIIF IDs, and CORS cannot silently diverge.
     urls                  = { (var.region) = var.cloud_application_enabled ? local.public_base_url : var.onprem_public_base_url }
-    backend               = try(google_cloud_run_v2_service.application[0].id, "")
-    backend_readiness_job = try(google_cloud_run_v2_job.backend_readiness[0].name, "")
+    backend               = ""
+    backend_readiness_job = ""
     ocr_readiness_job     = try(google_cloud_run_v2_job.ocr_readiness[0].name, "")
     readiness_gsas = {
       backend = google_service_account.backend_readiness.email

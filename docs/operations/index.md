@@ -2,8 +2,8 @@
 
 The on-prem Compose deployment hosts the frontend, API, database, workers,
 uploads, Triplet, and PDF conversion on the VM. GCP retains OCR/GPU inference
-and Secret Manager. The existing Cloud Run/Cloud SQL runtime remains available
-during a staged cutover. Availability settings alone do not establish a
+and Secret Manager. The Cloud SQL application runtime and Terraform-managed alert policies are
+retired; Terraform retains inference and VM identity resources. Availability settings alone do not establish a
 coordinated recovery objective; isolated restore evidence remains required.
 
 Before deployment:

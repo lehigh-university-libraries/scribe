@@ -12,23 +12,15 @@ dev_external_ocr_impersonators = [
   "group:scribe-developers@example.edu",
 ]
 
-# Alert notification channels (full resource names). Optional.
-monitoring_notification_channels = [
-  "projects/your-gcp-project-id/notificationChannels/1234567890",
-]
 
 # Terraform resolves API, frontend, and Triplet GAR tags to immutable digests.
 # image_tag = "main"
 network_ip_cidr_range = "10.42.0.0/24"
-cloud_sql_tier = "db-custom-1-3840"
 worker_max_instances = 3
 
-# Production VM: vos.cc.lehigh.edu. Enable preparation first; disable the cloud
-# application only after the VM restore and HTTPS checks pass. Keep these
-# unset for cloud-only or preview deployments.
-# onprem_enabled = true
-# onprem_public_base_url = "https://scribe.lehigh.edu"
-# cloud_application_enabled = true
+# Production VM: vos.cc.lehigh.edu. The application runs on the VM.
+onprem_enabled = true
+onprem_public_base_url = "https://scribe.lehigh.edu"
 
 # Runtime admission defaults come from ../config.yaml. Omit them here so a
 # copied tfvars file follows reviewed application-default changes. An operator

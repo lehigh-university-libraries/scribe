@@ -30,7 +30,7 @@ variable "allowed_ips" {
   }
 }
 variable "network_ip_cidr_range" {
-  description = "GCP subnet for Cloud Run Direct VPC egress to private Cloud SQL."
+  description = "GCP subnet for Cloud Run inference and readiness Direct VPC egress."
   type        = string
   default     = "10.42.0.0/24"
   validation {
@@ -78,11 +78,6 @@ variable "backup_noncurrent_version_retention_days" {
     condition     = var.backup_noncurrent_version_retention_days >= 30
     error_message = "backup_noncurrent_version_retention_days must be at least 30."
   }
-}
-variable "monitoring_notification_channels" {
-  description = "Optional Cloud Monitoring notification channel IDs used by alert policies managed by this root module."
-  type        = list(string)
-  default     = []
 }
 variable "dev_external_ocr_impersonators" {
   description = "Explicit user: or group: IAM members allowed to mint short-lived credentials for the dev-only external OCR service account. Must be empty outside workspace dev."
@@ -269,11 +264,6 @@ variable "ocr_image_tag" {
   description = "Tag of the OCR images in GAR. Every workspace reuses the images CI builds for main unless overridden."
   type        = string
   default     = "main"
-}
-variable "cloud_sql_tier" {
-  type        = string
-  default     = "db-custom-1-3840"
-  description = "Cloud SQL Enterprise machine tier (1 dedicated vCPU and 3.75 GiB by default)."
 }
 variable "api_max_instances" {
   type    = number

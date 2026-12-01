@@ -10,9 +10,13 @@ locals {
 }
 
 variable "cloud_application_enabled" {
-  description = "Keep Cloud Run application/worker delivery during cutover. Disable after the VM restore is verified; SQL, backups, secrets, and inference are retained."
+  description = "The cloud application is retired; this value must remain false."
   type        = bool
-  default     = true
+  default     = false
+  validation {
+    condition     = !var.cloud_application_enabled
+    error_message = "The cloud application has been retired; use the on-prem runtime."
+  }
 }
 
 variable "onprem_public_base_url" {
@@ -115,51 +119,6 @@ output "onprem_environment" {
   }) : null
 }
 
-# Preserve existing addresses when adding the cutover switch.
-moved {
-  from = google_cloud_run_v2_service.application
-  to   = google_cloud_run_v2_service.application[0]
-}
-moved {
-  from = google_cloud_run_v2_service.worker
-  to   = google_cloud_run_v2_service.worker[0]
-}
-moved {
-  from = google_cloud_run_v2_service_iam_member.public
-  to   = google_cloud_run_v2_service_iam_member.public[0]
-}
-moved {
-  from = google_cloud_run_v2_service_iam_member.worker_delivery
-  to   = google_cloud_run_v2_service_iam_member.worker_delivery[0]
-}
-moved {
-  from = google_cloud_run_v2_service_iam_member.worker_readiness
-  to   = google_cloud_run_v2_service_iam_member.worker_readiness[0]
-}
-moved {
-  from = google_cloud_scheduler_job.worker_maintenance
-  to   = google_cloud_scheduler_job.worker_maintenance[0]
-}
-moved {
-  from = google_pubsub_subscription.transcription_workers
-  to   = google_pubsub_subscription.transcription_workers[0]
-}
-moved {
-  from = google_pubsub_subscription_iam_member.transcription_dead_letter_source_subscriber
-  to   = google_pubsub_subscription_iam_member.transcription_dead_letter_source_subscriber[0]
-}
-moved {
-  from = google_pubsub_subscription.worker_maintenance
-  to   = google_pubsub_subscription.worker_maintenance[0]
-}
-moved {
-  from = terraform_data.migrate
-  to   = terraform_data.migrate[0]
-}
-moved {
-  from = terraform_data.readiness
-  to   = terraform_data.readiness[0]
-}
 
 # OCR remains a Terraform-gated deployment after the backend moves to the VM.
 resource "terraform_data" "onprem_ocr_readiness" {

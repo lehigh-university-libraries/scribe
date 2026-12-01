@@ -14,8 +14,8 @@ packages:
 - `web`: application shell and routing
 - `mirador-scribe`: reusable Mirador 4 OCR editor plugin
 
-The on-prem Compose runtime stores application state in MySQL; the retained
-cloud-only runtime uses Cloud SQL for MySQL. Triplet mirrors explicitly published Presentation resources in
+The on-prem Compose runtime stores application state in MySQL. The former
+Cloud SQL application runtime is retired and has no Terraform declarations. Triplet mirrors explicitly published Presentation resources in
 its own SQL database. The API gates source upload and Image API reads. Secret
 Manager owns OAuth/provider credentials in development and production.
 The VM hosts the frontend, API, polling worker, uploads, and private helpers;

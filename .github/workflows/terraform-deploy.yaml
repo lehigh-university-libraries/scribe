@@ -82,7 +82,6 @@ jobs:
           onprem_public_base_url: ${{ vars.ONPREM_PUBLIC_BASE_URL }}
           region: ${{ vars.SCRIBE_REGION }}
           allowed_ips: ${{ vars.ALLOWED_IPS }}
-          monitoring_notification_channels: ${{ vars.MONITORING_NOTIFICATION_CHANNELS }}
           network_ip_cidr_range: ${{ vars.NETWORK_IP_CIDR_RANGE }}
           iiif_max_manifest_canvases: ${{ vars.IIIF_MAX_MANIFEST_CANVASES }}
           iiif_max_manifest_import_bytes: ${{ vars.IIIF_MAX_MANIFEST_IMPORT_BYTES }}
@@ -98,7 +97,7 @@ jobs:
           transcription_max_active_jobs_per_workspace: ${{ vars.TRANSCRIPTION_MAX_ACTIVE_JOBS_PER_WORKSPACE }}
         # Unset GitHub variables are empty strings; leave those to Terraform's defaults.
         run: |
-          for name in onprem_enabled cloud_application_enabled onprem_public_base_url region allowed_ips monitoring_notification_channels \
+          for name in onprem_enabled cloud_application_enabled onprem_public_base_url region allowed_ips \
             network_ip_cidr_range iiif_max_manifest_canvases iiif_max_manifest_import_bytes \
             storage_max_bytes_per_workspace storage_max_bytes_total storage_max_images_per_workspace \
             storage_max_images_total storage_max_items_per_workspace storage_max_items_total \

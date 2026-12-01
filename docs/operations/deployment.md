@@ -6,6 +6,22 @@ GPU inference services. Secret Manager retains OAuth and provider credentials;
 application data and uploads live on the VM. Terraform still owns cloud
 resources and resolves image tags to immutable digests.
 
+## Retired cloud application
+
+Cloud SQL and Terraform-managed alert policies were removed on 2026-11-30.
+Terraform no longer declares SQL instances, databases, users, SQL networking,
+SQL IAM grants, or alert policies. The dependent Cloud Run application, worker,
+schema jobs, and delivery paths are also removed. Inference, VM credentials,
+Secret Manager, and retained upload/backup storage remain managed.
+
+Set `ONPREM_ENABLED=true`, `CLOUD_APPLICATION_ENABLED=false`, and the VM public
+origin in the protected deployment environment. Enabling the retired cloud
+application is rejected. A normal refreshed plan reconciles resources already
+deleted in GCP; no state removal or import is needed for those resources.
+Review the plan before applying because remaining retired application resources
+will be destroyed. The historical cloud setup and cost procedures below are
+reference material only and must not be used to recreate the retired runtime.
+
 ## Cutover decisions
 
 Recorded 2026-11-30. The runtime and migration described here are implemented;
@@ -102,7 +118,7 @@ keeping the cloud application available:
 ```bash
 export TF_VAR_onprem_enabled=true
 export TF_VAR_onprem_public_base_url=https://scribe.lehigh.edu
-export TF_VAR_cloud_application_enabled=true
+export TF_VAR_cloud_application_enabled=false
 GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=plan
 GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=apply
 ```
@@ -210,8 +226,8 @@ GCLOUD_PROJECT=YOUR_PROJECT make tf-prod ACTION=apply
 
 The plan removes cloud frontend/API/worker containers, their migration and
 backend-readiness jobs, worker push subscriptions, and maintenance scheduler.
-It retains inference services and their deep readiness probe, Cloud SQL,
-GCS uploads/backups, secrets, and supporting cloud networking for recovery.
+It retains inference services and their deep readiness probe, GCS
+uploads/backups, and secrets. Cloud SQL and its dependent runtime are retired.
 Retiring retained data resources is a separate operation after the restore
 and retention window are accepted; do not destroy the Terraform workspace.
 Set protected GitHub environment variables `ONPREM_ENABLED=true`,

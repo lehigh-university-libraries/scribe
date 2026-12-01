@@ -84,11 +84,10 @@ not currently emit dedicated provider latency, save-conflict, publication-lag,
 quota-rejection, or rate-limit-rejection metric series; do not create empty
 dashboards that imply those signals exist.
 
-Terraform supplies the platform alerts: Pub/Sub dead-letter depth, oldest
-unacked transcription age, frontend 5xx responses, and failed backend/OCR
-readiness executions. Application metrics listed above still belong
-on the operator dashboard; absence of a dashboard is not evidence that a
-platform alert fired.
+Terraform does not manage alert policies or notification channels. The former
+Pub/Sub, frontend, and readiness policies have been retired; applying Terraform
+will not recreate them. Monitor the VM and inference services through the
+operator dashboard and readiness execution results.
 
 Every apply runs the backend and OCR readiness jobs and fails if either does;
 see [production troubleshooting](troubleshooting.md) to

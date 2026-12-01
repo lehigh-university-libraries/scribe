@@ -95,9 +95,9 @@ operations page, and the executable acceptance contract in the same review.
 - Protected `preview` and `production` environments are required. GCP Workload
   Identity Federation claims are restricted to the repository, workflow, ref,
   and environment.
-- Each preview has isolated Cloud SQL, storage, queue, and secret resources;
-  its runtime cannot read dev/prod secrets. Destruction has no shared Vault
-  namespace dependency.
+- The Cloud SQL application runtime and Terraform-managed alert policies are
+  retired. Terraform retains Cloud Run inference, VM identities, secrets, and
+  retained storage; it must not recreate the retired database or alerts.
 
 ## Developer experience and documentation
 

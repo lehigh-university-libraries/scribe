@@ -296,35 +296,6 @@ resource "google_pubsub_topic" "transcription_jobs_dead_letter" {
   name = "${local.name}-transcription-jobs-dlq"
 }
 
-resource "google_pubsub_subscription" "transcription_workers" {
-  count = var.cloud_application_enabled ? 1 : 0
-
-  name  = "${local.name}-transcription-workers"
-  topic = google_pubsub_topic.transcription_jobs.id
-
-  ack_deadline_seconds       = 600
-  message_retention_duration = "604800s"
-
-  push_config {
-    push_endpoint = "${google_cloud_run_v2_service.worker[0].uri}/internal/transcription"
-    oidc_token {
-      service_account_email = google_service_account.worker_invoker.email
-      audience              = google_cloud_run_v2_service.worker[0].uri
-    }
-  }
-
-  dead_letter_policy {
-    dead_letter_topic     = google_pubsub_topic.transcription_jobs_dead_letter.id
-    max_delivery_attempts = 5
-  }
-
-  retry_policy {
-    minimum_backoff = "10s"
-    maximum_backoff = "600s"
-  }
-
-  depends_on = [google_cloud_run_v2_service_iam_member.worker_delivery, google_service_account_iam_member.pubsub_worker_token]
-}
 
 resource "google_pubsub_subscription" "transcription_dead_letter_monitor" {
   name  = "${local.name}-transcription-jobs-dlq-monitor"
@@ -342,34 +313,6 @@ resource "google_pubsub_subscription" "transcription_dead_letter_monitor" {
 
 
 
-resource "google_monitoring_alert_policy" "transcription_dead_letter_depth" {
-  count = local.is_prod_workspace ? 1 : 0
-
-  display_name          = "${local.name} ${local.workspace_slug} transcription DLQ has messages"
-  combiner              = "OR"
-  notification_channels = var.monitoring_notification_channels
-
-  documentation {
-    content   = "The Scribe transcription Pub/Sub dead-letter subscription has unacked messages. Inspect ${google_pubsub_subscription.transcription_dead_letter_monitor.name}; each message represents a job that exceeded Pub/Sub delivery attempts."
-    mime_type = "text/markdown"
-  }
-
-  conditions {
-    display_name = "DLQ monitor subscription has undelivered messages"
-
-    condition_threshold {
-      filter          = "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"${google_pubsub_subscription.transcription_dead_letter_monitor.name}\" AND metric.type = \"pubsub.googleapis.com/subscription/num_undelivered_messages\""
-      comparison      = "COMPARISON_GT"
-      threshold_value = 0
-      duration        = "300s"
-
-      aggregations {
-        alignment_period   = "60s"
-        per_series_aligner = "ALIGN_MAX"
-      }
-    }
-  }
-}
 
 
 resource "google_pubsub_topic_iam_member" "transcription_jobs_publisher" {
@@ -384,12 +327,6 @@ resource "google_pubsub_topic_iam_member" "transcription_dead_letter_publisher" 
   member = "serviceAccount:${local.pubsub_service_agent}"
 }
 
-resource "google_pubsub_subscription_iam_member" "transcription_dead_letter_source_subscriber" {
-  count        = var.cloud_application_enabled ? 1 : 0
-  subscription = google_pubsub_subscription.transcription_workers[0].name
-  role         = "roles/pubsub.subscriber"
-  member       = "serviceAccount:${local.pubsub_service_agent}"
-}
 
 
 

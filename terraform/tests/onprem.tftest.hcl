@@ -32,25 +32,10 @@ variables {
   onprem_public_base_url = "https://scribe.example.org"
 }
 
-run "prepare_vm" {
-  command = plan
-  assert {
-    condition     = length(google_cloud_run_v2_service.application) == 1 && length(google_cloud_run_v2_service.worker) == 1 && length(google_service_account_key.onprem) == 1
-    error_message = "Preparing the VM must preserve both cloud runtimes and provision its own key."
-  }
-  assert {
-    condition     = !google_cloud_run_v2_service.application[0].deletion_protection && !google_cloud_run_v2_service.worker[0].deletion_protection
-    error_message = "Preparation must allow the subsequent explicit cutover to remove cloud compute."
-  }
-}
 
 run "cutover_vm" {
   command = plan
   variables { cloud_application_enabled = false }
-  assert {
-    condition     = length(google_cloud_run_v2_service.application) == 0 && length(google_cloud_run_v2_service.worker) == 0 && length(google_cloud_scheduler_job.worker_maintenance) == 0 && length(google_pubsub_subscription.transcription_workers) == 0 && length(google_pubsub_subscription.worker_maintenance) == 0 && length(google_cloud_run_v2_job.migrate) == 0
-    error_message = "Cutover must remove cloud compute, migration, and delivery paths."
-  }
   assert {
     condition     = length(module.ollama_services) > 0 && length(module.kraken) > 0 && length(google_secret_manager_secret_iam_member.onprem_bootstrap) == 3 && !contains(keys(google_secret_manager_secret_iam_member.onprem_bootstrap), "database")
     error_message = "Cutover must retain inference and scoped bootstrap access."
@@ -105,15 +90,10 @@ override_module {
   outputs = { urls = { us-east4 = "https://ollama-example.us-east4.run.app" } }
 }
 
-run "cloud_default" {
+run "reject_retired_cloud_runtime" {
   command = plan
-  variables {
-    onprem_enabled = false
-  }
-  assert {
-    condition     = length(google_service_account_key.onprem) == 0 && google_cloud_run_v2_service.application[0].deletion_protection && google_cloud_run_v2_service.worker[0].deletion_protection
-    error_message = "Default cloud deployments must remain protected and keyless."
-  }
+  variables { cloud_application_enabled = true }
+  expect_failures = [var.cloud_application_enabled]
 }
 
 run "reject_missing_runtime" {

@@ -1,4 +1,4 @@
-# Direct VPC egress connects Cloud Run to the private Cloud SQL address.
+# Direct VPC egress connects Cloud Run inference and readiness workloads.
 resource "google_compute_network" "application" {
   project                 = var.project_id
   name                    = local.name
