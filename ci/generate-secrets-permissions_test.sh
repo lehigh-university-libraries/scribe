@@ -501,4 +501,16 @@ fi
 grep -Fq 'linked or non-regular' "$TEST_DIR/nonregular.out" ||
   fail "a non-regular secret did not produce a bounded diagnostic"
 
+# Exercise the fresh VM password path as well as application-token creation.
+rmdir "$source_token"
+rm -f "$database_password" "$root_password" "$page_key" "$presentation_token"
+LC_ALL=C.utf8 run_generator >"$TEST_DIR/fresh.out" 2>&1 || {
+  cat "$TEST_DIR/fresh.out" >&2
+  fail "fresh secret generation failed under a UTF-8 locale"
+}
+for secret in "$database_password" "$root_password" "$page_key" "$presentation_token" "$source_token"; do
+  [[ "$(wc -c <"$secret")" -eq 32 && "$(cat "$secret")" =~ ^[A-Za-z0-9]{32}$ ]] ||
+    fail "a fresh secret is not exactly 32 alphanumeric bytes"
+done
+
 echo "Compose-derived secrets converge without overwriting existing bytes or managed credentials."

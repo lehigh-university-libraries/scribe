@@ -9,12 +9,16 @@ readonly PROGDIR
 
 # Generate missing Docker Compose secret files without rotating valid ones, and
 # converge interrupted short writes for the three application-owned tokens.
-readonly CHARACTERS='[A-Za-z0-9]'
 readonly LENGTH=32
 readonly EXTERNALLY_MANAGED_SECRETS='(^|/)GOOGLE_APPLICATION_CREDENTIALS$'
 readonly REGENERATABLE_LOCAL_TOKENS='(^|/)(page_token_signing_key|triplet_presentation_write_token|triplet_source_read_token)$'
 readonly EXTERNALLY_MANAGED_SECRET_PLACEHOLDER='{}'
 readonly REPAIR_LOCAL_TOKENS="${SCRIBE_REPAIR_LOCAL_TOKENS:-false}"
+
+generate_random_secret() {
+  # Filter bytes in the C locale; random input is not locale-encoded text.
+  (LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom || true) | head -c "$LENGTH"
+}
 
 case "$REPAIR_LOCAL_TOKENS" in
   true | false) ;;
@@ -77,9 +81,7 @@ create_file_without_overwrite() {
       printf '%s' "$EXTERNALLY_MANAGED_SECRET_PLACEHOLDER" >"$temp_file"
       ;;
     random)
-      (grep -ao "${CHARACTERS}" </dev/urandom || true) |
-        head "-${LENGTH}" |
-        tr -d '\n' >"$temp_file"
+      generate_random_secret >"$temp_file"
       [[ "$(wc -c <"$temp_file")" -eq "$LENGTH" ]] || {
         rm -f -- "$temp_file"
         echo "Could not generate a complete secret." >&2
@@ -172,11 +174,7 @@ repair_short_secret_in_place() (
     return 0
   fi
 
-  value="$(
-    (grep -ao "${CHARACTERS}" </dev/urandom || true) |
-      head "-${LENGTH}" |
-      tr -d '\n'
-  )"
+  value="$(generate_random_secret)"
   [[ "${#value}" -eq "$LENGTH" ]] || {
     echo "Could not generate a complete replacement secret." >&2
     return 1
@@ -285,11 +283,7 @@ persist_compose_secret_group() {
 persist_local_token_generation() {
   local value
 
-  value="$(
-    (grep -ao "${CHARACTERS}" </dev/urandom || true) |
-      head "-${LENGTH}" |
-      tr -d '\n'
-  )"
+  value="$(generate_random_secret)"
   [[ "${#value}" -eq "$LENGTH" ]] || {
     echo "Could not generate a complete local-token generation." >&2
     return 1
