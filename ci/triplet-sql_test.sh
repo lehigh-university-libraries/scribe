@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 180
-docker compose exec -T mysql mysql -uroot -pmysql-contract-root-password -e "CREATE DATABASE triplet; GRANT ALL ON triplet.* TO 'scribe'@'%';" >/dev/null
+docker compose exec -T mysql mysql -uroot -pmysql-contract-root-password < conf/mysql/10-triplet.sql >/dev/null
 network="${COMPOSE_PROJECT_NAME}_default"
 triplet_args=(--entrypoint /bin/sh --network "$network" --env DATABASE_PASSWORD_FILE=/run/secrets/mysql_password --env PUBLIC_BASE_URL=https://iiif.example.org --env TRIPLET_PRESENTATION_WRITE_TOKEN)
 migration="$(docker create "${triplet_args[@]}" "$TRIPLET_IMAGE" /tmp/triplet-entrypoint.sh -config /etc/triplet/cloud-run.yaml -migrate-presentation-mariadb)"

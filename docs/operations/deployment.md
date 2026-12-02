@@ -178,7 +178,7 @@ rm secrets/GOOGLE_APPLICATION_CREDENTIALS.export
 make up
 docker compose ps
 docker compose exec -T frontend node -e \
-  'fetch("http://127.0.0.1:8888/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
+  'fetch("http://127.0.0.1:8888/healthz",{headers:{"X-Forwarded-Proto":"https","X-Forwarded-For":"127.0.0.1"}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
 ```
 
 `make up` generates the local database passwords and application tokens,
@@ -276,6 +276,9 @@ set -eu
 docker compose stop frontend api worker triplet
 bash generate-secrets.sh
 docker compose up -d --wait mysql
+docker compose exec -T mysql sh -c \
+  'MYSQL_PWD="$(cat /run/secrets/mysql_root_password)" mysql --user=root' \
+  < conf/mysql/10-triplet.sql
 docker compose run --rm --no-deps api /app/scribe-migrate
 docker compose run --rm --no-deps triplet-migrate
 ```

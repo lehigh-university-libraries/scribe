@@ -523,6 +523,32 @@ describe("frontend server lifecycle", () => {
     }
   }, 10_000);
 
+  it("accepts the proxy-mode local health probe only with its forwarding identity", async () => {
+    const upstream = http.createServer((request, response) => {
+      if (handleReadinessProbe(request, response)) return;
+      response.writeHead(200);
+      response.end("healthy");
+    });
+    const upstreamPort = await listen(upstream);
+    const frontend = spawnFrontend({
+      SCRIBE_FRONTEND_BACKEND_ORIGIN: `http://127.0.0.1:${upstreamPort}`,
+      SCRIBE_FRONTEND_EDGE_MODE: "proxy",
+    });
+    try {
+      const port = await frontendPort(frontend);
+      const url = `http://127.0.0.1:${port}/healthz`;
+      expect((await fetch(url)).status).toBe(502);
+      const response = await fetch(url, {
+        headers: { "X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.1" },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("healthy");
+    } finally {
+      await stopFrontend(frontend);
+      await new Promise((resolve, reject) => upstream.close((error) => error ? reject(error) : resolve()));
+    }
+  }, 10_000);
+
   it("proxies distinct PPB clients as distinct canonical upstream identities", async () => {
     const observed = [];
     const upstream = http.createServer((request, response) => {
