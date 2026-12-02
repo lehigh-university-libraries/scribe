@@ -5,7 +5,7 @@ and frontend; API, workers, MySQL, uploads, and SQL-backed Triplet stay on
 the VM. Workers poll the same database and call the registered cloud inference
 services using audience-bound tokens from the dedicated VM identity. Secret
 Manager holds deployment credentials. See [deployment](../operations/deployment.md)
-for the staged cutover and recovery boundary.
+for releases and the runtime recovery boundary.
 
 ```text
 browser or external IIIF editor

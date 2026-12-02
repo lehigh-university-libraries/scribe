@@ -1,7 +1,7 @@
 # Threat model
 
 This model covers the bundled browser application, Mirador plugin, Connect API,
-worker, Cloud SQL, Secret Manager, Triplet publication mirror, private image/OCR helpers,
+worker, MySQL, Secret Manager, Triplet publication mirror, private image/OCR helpers,
 external IIIF resources, model providers, and GitHub deployment workflows.
 Revisit it whenever a feature moves data or authority across one of those
 boundaries.
@@ -9,9 +9,11 @@ boundaries.
 The on-prem topology also includes the VM's host TLS proxy, local MySQL and
 upload volumes, and the dedicated VM service-account key. VM administrators and
 Terraform state readers can access that key. Store it only as a restricted
-host file mounted into API/worker; rotate it through Terraform and never pass
+host file and protected Docker credential configuration. Mount it only into
+API/worker; rotate it through Terraform and never pass
 it to frontend, PDF, database, or inference containers. Its grants cover
-registered inference invocation and deployment-scoped secrets, excluding GCS,
+registered inference invocation, deployment-scoped secrets, and read-only access
+to the internal image repository, excluding GCS,
 Cloud SQL, Pub/Sub, and service-account administration. The application key
 cannot perform the operator's cloud-data restore.
 

@@ -22,7 +22,7 @@ keys with empty scopes remain denied and must be recreated.
 
 Follow the [quick start](docs/getting-started/index.md) to configure the dev
 Secret Manager identity and optional local build override, then run `make up`.
-For the VM runtime and cutover, follow [deployment](docs/operations/deployment.md).
+For VM releases and operation, follow [deployment](docs/operations/deployment.md).
 
 ## Develop
 

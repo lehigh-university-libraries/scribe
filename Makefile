@@ -3,7 +3,7 @@
 
 IMAGE ?= scribe-api:local
 FRONTEND_IMAGE ?= scribe-frontend:local
-COMPOSE_UP_FLAGS ?= -d
+COMPOSE_UP_FLAGS ?= -d --wait --wait-timeout 180
 REBUILD ?= false
 # renovate: datasource=docker depName=golangci/golangci-lint
 GOLANGCI_IMAGE ?= golangci/golangci-lint:v2.12.2-alpine@sha256:91b27804074a0bacea298707f016911e60cf0cdbc6c7bf5ccacb5f0606d18d60
@@ -32,7 +32,12 @@ frontend-image-smoke: ## Start the packaged frontend image and verify its runtim
 doctor: ## Check the local Docker/Git toolchain and report optional host runtimes
 	@./ci/doctor.sh
 
-up: doctor ## Start services in detached mode; set REBUILD=true to rebuild images
+.PHONY: pull
+pull: ## Authenticate and pull the image digests configured in .env
+	@bash ./login-onprem-registry.sh
+	@docker compose pull
+
+up: doctor ## Start services and wait for health; set REBUILD=true to rebuild images
 	@test -f .env || cp sample.env .env
 	@SCRIBE_REPAIR_LOCAL_TOKENS=true bash generate-secrets.sh
 	@docker compose up $(COMPOSE_UP_FLAGS) $(if $(filter true,$(REBUILD)),--build,)

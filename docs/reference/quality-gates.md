@@ -16,8 +16,8 @@ Required pull-request checks cover:
 - hash-locked segmentor Python transitives, repository dependency and secret
   scanning, digest-pinned runtime images, and packaged-runtime smoke tests;
 - Terraform formatting/init/validation, rendered Compose checks, and the local
-  runtime, Vault-init, and secret-generation script tests;
-- mocked Terraform plans for VM preparation, cutover, protected cloud defaults,
+  runtime and secret-generation script tests;
+- mocked Terraform plans for on-prem operation, rejected retired cloud defaults,
   and invalid runtime selection, plus on-prem Compose persistence/edge checks;
 - Zensical documentation build.
 

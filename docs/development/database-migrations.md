@@ -56,8 +56,9 @@ upgrade and data-retention boundary before producing its backup.
 
 The initial migration is accepted only for an empty database. A non-empty
 schema without completed migration history is rejected instead of being
-stamped current through `CREATE TABLE IF NOT EXISTS`. The Cloud Run schema jobs
-initialize fresh Cloud SQL databases. See [deployment](../operations/deployment.md#apply).
+stamped current through `CREATE TABLE IF NOT EXISTS`. The Compose API and
+Triplet migration service apply their schemas before dependent services start.
+See [deployment](../operations/deployment.md).
 
 A local volume created by an unreleased checkout that rewrote
 `0001_initial.sql` will not start once the released checksum is restored. Keep

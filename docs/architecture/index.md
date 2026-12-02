@@ -19,10 +19,9 @@ Cloud SQL application runtime is retired and has no Terraform declarations. Trip
 its own SQL database. The API gates source upload and Image API reads. Secret
 Manager owns OAuth/provider credentials in development and production.
 The VM hosts the frontend, API, polling worker, uploads, and private helpers;
-Cloud Run retains inference. The cloud-only runtime uses a request-driven
-worker. Durable state lives in databases, volumes, or object storage rather
+Cloud Run retains inference. Durable state lives in databases, volumes, or object storage rather
 than container filesystems. See [deployment](../operations/deployment.md)
-for the staged cutover and dedicated VM identity.
+for releases and the dedicated VM identity.
 
 See [architecture decisions](decisions.md#production-topology-and-availability)
 for the managed topology and [threat model](threat-model.md) for trust boundaries.

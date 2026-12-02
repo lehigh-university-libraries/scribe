@@ -53,60 +53,19 @@ the Cloud Run inference services. Vault is removed: Secret Manager supplies
 OAuth and provider credentials in dev and prod, and the local database password
 is a generated Compose secret rather than a GCP value.
 
-Cutover is staged: prepare the VM identity and restore, verify application
-behavior, then disable cloud application compute/delivery through Terraform.
-Cloud SQL, uploads, backups, and secrets remain available during the recovery
-window. New VM data requires independent backups; the VM is a single failure
-domain and does not inherit Cloud SQL regional HA. See
-[deployment](../operations/deployment.md) for the executable procedure.
+The VM is a single failure domain. Back up both databases, source uploads,
+`.env`, and secrets together to off-VM storage and prove an isolated restore.
+The cloud inference deployment does not protect local application data.
 
-The VM keeps MySQL 8.4 because MariaDB has no supported migration path from
-MySQL 8.x and the acceptance suite already covers MySQL 8.4. Restored IIIF IDs
-are rewritten to the VM's public origin by a reviewed, idempotent Go migration.
-Operators rotate the VM key manually; scheduled rotation is deferred. Moving an inference model between Cloud Run and on-prem
-changes only its URL and optional audience; an empty audience means no
-authentication. The [cutover decisions](../operations/deployment.md#cutover-decisions)
-record status and constraints.
+MySQL 8.4 is the engine used in development, production, and acceptance tests.
+Triplet stores published Presentation resources with transactional ETag
+preconditions in its own database; derivative caches are disposable. API
+migrations and the finite Triplet migration run before dependent services start.
 
-The retained cloud-only topology uses Cloud Run for the frontend, API,
-worker, Triplet, PDF converter, and private OCR helpers. Cloud SQL for MySQL 8.4
-stores Scribe and Triplet in separate databases on one instance. GCS stores
-source uploads. Secret Manager stores OAuth, provider, database, and application
-token credentials. It has no cloud VM, Cloud Compose, Traefik, or cloud Vault
-server.
-
-In that cloud-only topology, the frontend and API share a Cloud Run instance with the Triplet image helper,
-PDF converter, and Private Service Connect Cloud SQL Auth Proxy. The worker is a separate
-private Cloud Run service with request-based billing, a zero instance floor,
-and authenticated Pub/Sub push delivery. Cloud Scheduler wakes it every thirty
-minutes for bounded recovery, outbox delivery, and retention passes; committed
-application events push immediate maintenance wake-ups. Its
-source-serving API and Triplet sidecars use
-the same SQL and GCS state, so every replica can resolve the exact localhost
-source identifiers without exposing private uploads through another public
-endpoint. Cloud workers process work inside requests; local workers retain
-their polling loops. No cloud work depends on CPU between requests.
-
-Triplet's pinned SQL store provides byte-preserving Presentation resources and
-transactional ETag preconditions across replicas. Container filesystems contain
-only disposable derivative caches. The migration jobs apply Scribe's versioned
-schema and Triplet's schema before services start; neither runtime replays DDL.
-
-Production Cloud SQL uses regional HA, daily backups retained for fourteen days,
-and seven days of transaction logs for point-in-time recovery. Production keeps
-a separate daily uploads copy, versioning, and soft deletion. These settings do
-not establish a coordinated application RPO or serving-application RTO; an
-isolated restoration must verify database state and compatible blob versions.
-
-Vault and its Make targets are removed; bootstrap credentials live in Secret
-Manager. Database-engine acceptance runs against pinned MySQL 8.4, the engine
-used in every environment; publication tests exercise two Triplet replicas sharing MySQL.
-
-See [deployment](../operations/deployment.md),
-[backup and restore](../operations/backup-restore.md), and the provider contracts:
-[Cloud SQL versions](https://docs.cloud.google.com/sql/docs/mysql/db-versions),
-[Cloud Run billing](https://docs.cloud.google.com/run/docs/configuring/billing-settings),
-and [Private Service Connect](https://docs.cloud.google.com/sql/docs/mysql/configure-private-service-connect).
+Operators rotate the VM key manually. Moving an inference model between Cloud
+Run and on-prem changes its registered URL and optional audience; an empty
+audience means no authentication. See [deployment](../operations/deployment.md)
+and [backup and restore](../operations/backup-restore.md).
 
 ## Editor durability and review provenance
 

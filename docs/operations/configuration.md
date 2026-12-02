@@ -16,7 +16,7 @@ through `GOOGLE_APPLICATION_CREDENTIALS`, while the MySQL 8.4 database, uploads,
 and job polling stay local. The database password is a generated Compose secret
 read through `DATABASE_PASSWORD_FILE`; Triplet builds its DSN from the same file.
 See
-[deployment](deployment.md) for export, HTTPS edge, rotation, and cutover steps.
+[deployment](deployment.md) for releases, HTTPS edge, and key rotation.
 
 ## PDF exports
 
