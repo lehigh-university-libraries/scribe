@@ -21,7 +21,7 @@ See
 ## PDF exports
 
 The Compose `pdf-export` service runs Scyllaridae and the PDF command from the
-same reviewed image digest as the API. It has no published port, credentials,
+same application image as the API (`scribe:main` in production). It has no published port, credentials,
 or persistent volumes. Only the API joins its internal network; the converter
 cannot fetch images from the internet. The API's server-owned `pdf_export_url`
 configuration defaults to `http://pdf-export:8080` (`PDF_EXPORT_URL` outside

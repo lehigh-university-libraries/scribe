@@ -116,15 +116,15 @@ jobs:
             make tf-prod ACTION="$ACTION"
           fi
 
-      - name: Report VM image digests
+      - name: Report VM update command
         if: inputs.environment == 'production' && inputs.action == 'apply' && inputs.pr_number == ''
         run: |
           {
-            echo '### VM image settings'
-            echo 'Update these entries in /opt/scribe/.env, then run make pull up on the VM.'
-            echo '```dotenv'
-            terraform -chdir=terraform output -json onprem_environment |
-              jq -er 'to_entries[] | select(.key == "SCRIBE_API_IMAGE" or .key == "SCRIBE_FRONTEND_IMAGE" or .key == "TRIPLET_IMAGE") | "\(.key)=\(.value)"'
+            echo '### Update the VM'
+            echo 'Run from /opt/scribe after this workflow succeeds. Compose pulls the published main images.'
+            echo '```bash'
+            echo 'git pull --ff-only'
+            echo 'make pull up'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

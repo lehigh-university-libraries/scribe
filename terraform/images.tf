@@ -7,16 +7,8 @@ locals {
     local.shared_ollama_services_enabled ? { for model in local.ollama_models : "ollama/${model}" => local.ollama_service_names[model] } : {},
   )
 
-  api_image      = data.google_artifact_registry_docker_image.api.self_link
-  frontend_image = data.google_artifact_registry_docker_image.frontend.self_link
-  ocr_images     = { for key, image in data.google_artifact_registry_docker_image.ocr : key => image.self_link }
-}
-
-data "google_artifact_registry_docker_image" "frontend" {
-  project       = var.project_id
-  location      = "us"
-  repository_id = "internal"
-  image_name    = "scribe-frontend:${var.image_tag}"
+  api_image  = data.google_artifact_registry_docker_image.api.self_link
+  ocr_images = { for key, image in data.google_artifact_registry_docker_image.ocr : key => image.self_link }
 }
 
 data "google_artifact_registry_docker_image" "ocr" {
@@ -33,10 +25,4 @@ data "google_artifact_registry_docker_image" "api" {
   location      = "us"
   repository_id = "internal"
   image_name    = "scribe:${var.image_tag}"
-}
-data "google_artifact_registry_docker_image" "triplet" {
-  project       = var.project_id
-  location      = "us"
-  repository_id = "internal"
-  image_name    = "scribe-triplet:${var.ocr_image_tag}"
 }

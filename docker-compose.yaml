@@ -5,8 +5,8 @@ x-scribe-runtime-hardening: &scribe-runtime-hardening
   security_opt:
     - no-new-privileges:true
 
-x-scribe-api-image: &scribe-api-image ${SCRIBE_API_IMAGE:-scribe-api:local}
-x-scribe-triplet-image: &scribe-triplet-image ${TRIPLET_IMAGE:-ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85}
+x-scribe-api-image: &scribe-api-image us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe:main
+x-scribe-triplet-image: &scribe-triplet-image us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe-triplet:main
 
 # API and worker configuration must remain identical. Service-specific local
 # overrides can extend this map, but the base runtime has one source of truth.
@@ -257,7 +257,7 @@ services:
     stop_grace_period: 20s
 
   frontend:
-    image: ${SCRIBE_FRONTEND_IMAGE:-scribe-frontend:local}
+    image: us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe-frontend:main
     networks:
       default: {}
       edge:

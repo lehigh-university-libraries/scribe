@@ -45,7 +45,7 @@ backup: ## Take fresh logical dumps of both databases (nightly schedule runs sep
 	@docker compose exec -T scribe-backup /command/with-contenv mysql-backup.sh
 	@docker compose exec -T triplet-backup /command/with-contenv mysql-backup.sh
 
-pull: ## Authenticate and pull the image digests configured in .env
+pull: ## Authenticate and pull the published main application images
 	@bash ./login-onprem-registry.sh
 	@docker compose pull
 

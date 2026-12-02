@@ -1,4 +1,5 @@
 x-scribe-local-app-env: &scribe-local-app-env
+  SCRIBE_DEPLOYED_API_IMAGE: scribe-api:local
   SEGMENTATION_SERVICE_AUDIENCE: ""
   SEGMENTATION_SERVICE_URL: http://segmentor:8080
   SEGMENTATION_MODEL_ENDPOINTS_JSON: '{"kraken":{"url":"http://segmentor:8080","audience":""},"newspapers":{"url":"http://segmentor:8080","audience":""},"ppdoclayout":{"url":"http://segmentor:8080","audience":""},"layout+kraken":{"url":"http://segmentor:8080","audience":""}}'
@@ -8,6 +9,7 @@ x-scribe-local-app-env: &scribe-local-app-env
 
 services:
   api:
+    image: scribe-api:local
     build:
       context: .
       dockerfile: Dockerfile
@@ -19,9 +21,11 @@ services:
         condition: service_healthy
 
   pdf-export:
+    image: scribe-api:local
     build: .
 
   worker:
+    image: scribe-api:local
     build: .
     environment: *scribe-local-app-env
     depends_on:
@@ -31,6 +35,7 @@ services:
         condition: service_healthy
 
   frontend:
+    image: scribe-frontend:local
     build:
       context: .
       dockerfile: Dockerfile.frontend
@@ -38,6 +43,12 @@ services:
       - "80:8888"
     environment:
       SCRIBE_FRONTEND_EDGE_MODE: direct
+
+  triplet: &local-triplet
+    image: ghcr.io/libops/triplet:v1.3.2@sha256:3c7449cbc427e9f30cd8a11e1a5e5ea8ca63f00cf14b28e7000d26985312cd85
+
+  triplet-migrate:
+    <<: *local-triplet
 
   segmentor:
     build:

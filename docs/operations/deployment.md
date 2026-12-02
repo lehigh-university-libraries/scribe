@@ -15,32 +15,25 @@ key, and retained cloud storage; application databases and uploads live on the V
 1. Push the reviewed commits to `main`.
 2. Wait for **Terraform Apply** to succeed. It runs CI, builds and pushes the
    backend, frontend, and SQL-backed Triplet images, and applies production
-   Terraform. Terraform resolves the `main` image tags to immutable digests.
-3. Open the workflow's **deploy / terraform** job summary. Copy its three
-   **VM image settings** into `/opt/scribe/.env`: `SCRIBE_API_IMAGE`,
-   `SCRIBE_FRONTEND_IMAGE`, and `TRIPLET_IMAGE`. Preserve all other settings,
-   particularly `SCRIBE_DATA_GENERATION`, `SCRIBE_SECRETS_GID`, and local tokens.
-4. In `/opt/scribe`, update the checkout to the released commit and run
+   Terraform. Terraform resolves cloud inference tags to immutable digests.
+3. In `/opt/scribe`, run `git pull --ff-only`, then
    `make pull up` as the user that normally runs Docker there.
-5. Verify service health and the application through HTTPS before declaring
+4. Verify service health and the application through HTTPS before declaring
    the release complete.
 
 The workflow does not SSH to the VM or restart its containers. `make pull`
-authenticates Docker with the VM key and pulls the image digests already
-configured in `.env`; it does **not** select newer digests. `make up` generates
+authenticates Docker with the VM key and pulls the three application images
+hardcoded to `:main` in Compose. Old `SCRIBE_API_IMAGE`,
+`SCRIBE_FRONTEND_IMAGE`, and `TRIPLET_IMAGE` entries in `.env` are ignored and
+can be removed; no image settings need editing on routine updates. `make up` generates
 missing local secrets and starts/recreates services, waiting up to 180 seconds
 for health checks. It preserves named volumes. Updating only the checkout or
-pulling an unchanged digest does not update the running application.
+running `make up` without first pulling does not select the new images. Wait
+for the whole workflow to succeed and avoid pulling while the next release is
+still publishing its images. Preserve `SCRIBE_DATA_GENERATION`,
+`SCRIBE_SECRETS_GID`, and local tokens across checkout updates.
 
-The same three image settings are available on a trusted operator workstation
-with access to production Terraform state:
-
-```bash
-TF_WORKSPACE=prod terraform -chdir=terraform output -json onprem_environment |
-  jq -r 'to_entries[] | select(.key == "SCRIBE_API_IMAGE" or .key == "SCRIBE_FRONTEND_IMAGE" or .key == "TRIPLET_IMAGE") | "\(.key)=\(.value)"'
-```
-
-Record the previous image settings before changing them. A previous image may
+Record the running images' actual digests before updating. A previous image may
 be used only if it is compatible with the current database schema. Database
 rollback requires a coordinated restore; see [backup and restore](backup-restore.md).
 
@@ -70,7 +63,6 @@ Required production settings include:
 - `SCRIBE_DEPLOYMENT_WORKSPACE=prod`
 - `SECRET_MANAGER_PROJECT_ID=lehigh-lyrasis-catalyst`
 - `SECRET_MANAGER_PREFIX=scribe-secret`
-- The three digest-pinned image settings from Terraform.
 
 Preserve `SCRIBE_DATA_GENERATION`: it selects the existing persistent volumes.
 The `scribe` and `triplet` databases, uploads, `.env`, and secret files are durable.

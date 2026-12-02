@@ -10,6 +10,7 @@ export SCRIBE_DEPLOYMENT_WORKSPACE=prod PUBLIC_BASE_URL=https://scribe.example.o
 SCRIBE_API_IMAGE="example.invalid/api@sha256:$(printf '%064d' 1)"
 SCRIBE_FRONTEND_IMAGE="example.invalid/frontend@sha256:$(printf '%064d' 2)"
 export SCRIBE_API_IMAGE SCRIBE_FRONTEND_IMAGE
+export TRIPLET_IMAGE=example.invalid/triplet:old
 export OLLAMA_URL=https://ollama-example.us-east4.run.app
 export OLLAMA_AUDIENCE="$OLLAMA_URL"
 export SEGMENTATION_SERVICE_URL=https://segmentor-example.us-east4.run.app
@@ -25,6 +26,11 @@ rendered="$(docker compose config --format json)"
 jq -e '
   .services as $s |
   ($s | has("frontend")) and
+  all(["api", "worker", "pdf-export"][]; . as $name |
+    $s[$name].image == "us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe:main") and
+  $s.frontend.image == "us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe-frontend:main" and
+  all(["triplet", "triplet-migrate"][]; . as $name |
+    $s[$name].image == "us-docker.pkg.dev/lehigh-lyrasis-catalyst/internal/scribe-triplet:main") and
   all(["scribe-backup", "triplet-backup"][]; . as $name |
     ($s[$name].image | startswith("ghcr.io/lehigh-university-libraries/mysql-backup:main@sha256:")) and
     $s[$name].environment.DB_HOST == "mysql" and
@@ -77,6 +83,10 @@ jq -e '.services.traefik as $t |
 ' <<<"$edge" >/dev/null
 development="$(docker compose -f docker-compose.yaml -f docker-compose.override-example.yaml config --format json)"
 jq -e '.services as $s |
+  all(["api", "worker", "pdf-export"][]; . as $name | $s[$name].image == "scribe-api:local") and
+  $s.frontend.image == "scribe-frontend:local" and
+  ($s.triplet.image | startswith("ghcr.io/libops/triplet:v1.3.2@sha256:")) and
+  $s.triplet.image == $s["triplet-migrate"].image and
   $s.api.build.dockerfile == "Dockerfile" and
   $s.frontend.build.dockerfile == "Dockerfile.frontend" and
   $s.frontend.environment.SCRIBE_FRONTEND_EDGE_MODE == "direct" and

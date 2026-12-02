@@ -89,8 +89,10 @@ operations page, and the executable acceptance contract in the same review.
   requires coordinated off-VM backups and tested isolated restores.
 - Workers poll the local database with bounded shutdown, durable leases,
   and revision-fenced work.
-- Actions, module commits, tools, downloads, and container digests are pinned;
-  Renovate updates related references together.
+- Actions, module commits, tools, downloads, and base/helper container digests
+  are pinned; Renovate updates related references together. The VM pulls the
+  three application images from their published `main` tags after successful CI.
+  Terraform resolves cloud inference image tags to digests.
 - Protected `preview` and `production` environments are required. GCP Workload
   Identity Federation claims are restricted to the repository, workflow, ref,
   and environment.

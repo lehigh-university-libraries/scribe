@@ -115,9 +115,6 @@ output "onprem_environment" {
     PUBLIC_BASE_URL                   = var.onprem_public_base_url
     TRIPLET_PUBLIC_BASE_URL           = var.onprem_public_base_url
     TRIPLET_PRESENTATION_BASE         = "${var.onprem_public_base_url}/presentation/v3"
-    SCRIBE_API_IMAGE                  = local.api_image
-    SCRIBE_FRONTEND_IMAGE             = local.frontend_image
-    TRIPLET_IMAGE                     = data.google_artifact_registry_docker_image.triplet.self_link
     OLLAMA_URL                        = local.default_ollama_url
     OLLAMA_AUDIENCE                   = local.default_ollama_audience
     OLLAMA_MODEL_ENDPOINTS_JSON       = jsonencode(local.ollama_endpoint_map)

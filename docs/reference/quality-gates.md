@@ -16,7 +16,8 @@ Required pull-request checks cover:
 - gosec, npm audits, and Trivy dependency
   plus credential scanning with a synthetic detection regression;
 - hash-locked segmentor Python transitives, repository dependency and secret
-  scanning, digest-pinned runtime images, and packaged-runtime smoke tests;
+  scanning, digest-pinned base/helper images, production application `main` tags,
+  and packaged-runtime smoke tests;
 - Terraform formatting/init/validation, rendered Compose checks, and the local
   runtime and secret-generation script tests;
 - mocked Terraform plans for on-prem operation, rejected retired cloud defaults,
