@@ -39,7 +39,7 @@ RUN apk add --no-cache \
     ca-certificates=20261020-r0 \
     curl=8.23.0-r0 \
     jq=1.8.2-r0 \
-    openssl=3.5.9-r1 \
+    openssl=3.5.10-r0 \
     python3=3.14.10-r2 \
     py3-pip=26.1.2-r1 \
     poppler-utils=25.12.0-r1
