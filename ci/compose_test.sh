@@ -33,9 +33,10 @@ jq -e '
   all(["mysql", "triplet", "triplet-migrate"][]; . as $name |
     ($s[$name].secrets | all(.source != "GOOGLE_APPLICATION_CREDENTIALS"))) and
   ([$s | keys[]] | all(. != "segmentor" and . != "ollama" and . != "traefik" and . != "vault-init")) and
-  ($s.frontend.ports | length == 1) and
-  $s.frontend.ports[0].host_ip == "127.0.0.1" and
-  $s.frontend.ports[0].published == "8888" and
+  all($s[]; (.ports // [] | length) == 0) and
+  .networks.edge.name == "scribe-edge" and .networks.edge.internal == true and
+  $s.frontend.networks.edge.aliases == ["scribe-frontend"] and
+  ([$s | to_entries[] | select(.value.networks.edge != null) | .key] == ["frontend"]) and
   $s.frontend.environment.SCRIBE_FRONTEND_EDGE_MODE == "proxy" and
   ([$s | to_entries[] | select(.key != "frontend") | .value.ports[]?] | length == 0) and
   all(["api", "worker"][]; . as $name |
@@ -55,6 +56,15 @@ jq -e '
 ' <<<"$rendered" >/dev/null
 
 echo "On-prem Compose persistence, credentials, inference, and edge contracts passed."
+edge="$(docker compose -f conf/host-traefik/compose.yaml config --format json)"
+jq -e '.services.traefik as $t |
+  ($t.network_mode == null) and
+  ($t.ports | map(.published) | sort) == ["443", "80"] and
+  ($t.networks | keys | sort) == ["default", "livepoll-edge", "scribe-edge"] and
+  .networks["scribe-edge"].external == true and
+  .networks["livepoll-edge"].external == true and
+  ([$t.volumes[] | select(.target == "/var/run/docker.sock")] | length) == 0
+' <<<"$edge" >/dev/null
 development="$(docker compose -f docker-compose.yaml -f docker-compose.override-example.yaml config --format json)"
 jq -e '.services as $s |
   $s.api.build.dockerfile == "Dockerfile" and
@@ -84,6 +94,23 @@ done
 # and the direct browser edge.
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
+cat > "$test_dir/livepoll.yaml" <<'YAML'
+services:
+  backend:
+    image: fixture
+    ports: ["127.0.0.1:8000:8000"]
+  frontend:
+    image: fixture
+    ports: ["127.0.0.1:10001:80"]
+YAML
+livepoll="$(docker compose -f "$test_dir/livepoll.yaml" -f conf/host-traefik/livepoll.override.yaml config --format json)"
+jq -e '
+  ([.services[].ports[]?] | length == 0) and
+  (.services.frontend.networks | keys) == ["default", "edge"] and
+  .services.frontend.networks.edge.aliases == ["livepoll"] and
+  (.services.backend.networks | keys) == ["default"] and
+  .networks.edge.name == "livepoll-edge" and .networks.edge.internal == true
+' <<<"$livepoll" >/dev/null
 yq 'explode(.) | del(.services.segmentor,
   .services.api.depends_on.segmentor, .services.worker.depends_on.segmentor,
   .services.api.environment.SEGMENTATION_SERVICE_URL,

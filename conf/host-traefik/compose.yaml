@@ -1,0 +1,41 @@
+name: lehigh-host-edge
+
+services:
+  traefik:
+    image: traefik:v3.7.16@sha256:1336e85aaed293bd63d005086e0dd013b04078b26aaeb1c18b26a2f928af7e65
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - default
+      - scribe-edge
+      - livepoll-edge
+    command: [--configFile=/etc/traefik/traefik.yaml]
+    volumes:
+      - ./traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./dynamic:/etc/traefik/dynamic:ro
+      - /etc/ssl/certs/le:/etc/ssl/certs/le:ro
+      - /etc/ssl/private/le:/etc/ssl/private/le:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --configFile=/etc/traefik/traefik.yaml]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+networks:
+  default: {}
+  scribe-edge:
+    external: true
+    name: scribe-edge
+  livepoll-edge:
+    external: true
+    name: livepoll-edge

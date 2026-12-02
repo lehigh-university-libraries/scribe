@@ -41,7 +41,7 @@ Docker Compose. OCR/GPU inference stays on authenticated Cloud Run services.
 Secret Manager continues to own deployment credentials. A dedicated VM service
 account receives an explicitly provisioned ADC key and only inference invocation
 and deployment-secret permissions. The host TLS proxy is the sole public edge;
-the frontend listener binds host loopback and validates normalized forwarding
+the frontend listener joins a private edge network and validates normalized forwarding
 headers. This consolidates application operations on the existing VM while
 keeping accelerated inference independently managed.
 

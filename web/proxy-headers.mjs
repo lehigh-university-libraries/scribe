@@ -127,8 +127,8 @@ export function resolveForwardingIdentity(headers, {
       proto: encrypted ? "https" : "http",
     };
   }
-  // In proxy mode the published listener is host-loopback only. The host TLS
-  // proxy owns these headers just as the Cloud Run edge does in cloudrun mode.
+  // In proxy mode the private edge network connects the trusted TLS proxy.
+  // It owns these headers just as the Cloud Run edge does in cloudrun mode.
   if (edgeMode === "cloudrun" || edgeMode === "proxy") {
     if (singleHeaderValue(headers, "x-forwarded-proto").toLowerCase() !== "https") {
       throw new Error("trusted edge must establish HTTPS");

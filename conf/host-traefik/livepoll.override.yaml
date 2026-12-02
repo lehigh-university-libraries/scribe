@@ -1,0 +1,15 @@
+# Install as /opt/quick-poll-live/docker-compose.override.yml.
+services:
+  backend:
+    ports: !reset []
+  frontend:
+    ports: !reset []
+    networks:
+      default: {}
+      edge:
+        aliases: [livepoll]
+
+networks:
+  edge:
+    name: livepoll-edge
+    internal: true

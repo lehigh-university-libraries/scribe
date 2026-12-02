@@ -1,0 +1,79 @@
+tls:
+  certificates:
+    - certFile: /etc/ssl/certs/le/lehigh.edu.pem
+      keyFile: /etc/ssl/private/le/lehigh.edu.key
+  options:
+    default:
+      minVersion: VersionTLS12
+
+http:
+  routers:
+    https-redirect:
+      entryPoints: [web]
+      rule: Host(`scribe.lehigh.edu`) || Host(`livepoll.lehigh.edu`)
+      middlewares: [https-only]
+      service: noop@internal
+    subscript-http:
+      entryPoints: [web]
+      rule: Host(`subscript.lehigh.edu`)
+      middlewares: [subscript-to-scribe]
+      service: noop@internal
+    subscript-https:
+      entryPoints: [websecure]
+      rule: Host(`subscript.lehigh.edu`)
+      middlewares: [subscript-to-scribe]
+      service: noop@internal
+      tls: {}
+    scribe:
+      entryPoints: [websecure]
+      rule: Host(`scribe.lehigh.edu`)
+      middlewares: [clean-forwarding]
+      service: scribe
+      tls: {}
+    livepoll:
+      entryPoints: [websecure]
+      rule: Host(`livepoll.lehigh.edu`)
+      middlewares: [clean-forwarding]
+      service: livepoll
+      tls: {}
+
+  middlewares:
+    https-only:
+      redirectScheme:
+        scheme: https
+        permanent: true
+    subscript-to-scribe:
+      redirectRegex:
+        regex: '^https?://subscript[.]lehigh[.]edu(:[0-9]+)?(.*)$'
+        replacement: 'https://scribe.lehigh.edu${2}'
+        permanent: true
+    clean-forwarding:
+      headers:
+        # The entry point trusts no upstream proxies: Traefik discards incoming
+        # X-Forwarded-* and builds one client hop. Remove RFC 7239 separately.
+        customRequestHeaders:
+          Forwarded: ''
+          X-Forwarded-Proto: https
+
+  services:
+    scribe:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://scribe-frontend:8888
+        responseForwarding:
+          flushInterval: -1ms
+        serversTransport: applications
+    livepoll:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://livepoll:80
+        serversTransport: applications
+
+  serversTransports:
+    applications:
+      forwardingTimeouts:
+        dialTimeout: 10s
+        responseHeaderTimeout: 15m
+        idleConnTimeout: 3m

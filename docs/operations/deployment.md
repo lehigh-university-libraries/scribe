@@ -169,7 +169,8 @@ install -m 640 -g "$(stat -c %g secrets)" secrets/GOOGLE_APPLICATION_CREDENTIALS
 rm secrets/GOOGLE_APPLICATION_CREDENTIALS.export
 make up
 docker compose ps
-curl --fail http://127.0.0.1:8888/healthz
+docker compose exec -T frontend node -e \
+  'fetch("http://127.0.0.1:8888/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
 ```
 
 `make up` generates the local database passwords and application tokens,
@@ -188,12 +189,15 @@ first.
 
 ## HTTPS edge and cutover
 
-Configure the VM's existing host TLS proxy to send requests to
-`127.0.0.1:8888`, preserve the canonical `Host`, replace `X-Forwarded-For`
+For `vos.cc.lehigh.edu`, use the [host Traefik configuration](host-traefik.md)
+to replace Apache while retaining livepoll and redirecting subscript to Scribe.
+
+Connect Traefik to the `scribe-edge` Docker network and send requests to
+`http://scribe-frontend:8888`, preserve the canonical `Host`, replace `X-Forwarded-For`
 with exactly one validated client IP, and set `X-Forwarded-Proto: https`.
 Never append an untrusted incoming forwarding chain. Set timeouts for SSE and
-large uploads, and disable SSE buffering. The Compose port is loopback-only;
-no other service publishes a host port. The frontend's `proxy` mode enforces
+large uploads, and disable SSE buffering. No application service publishes a
+host port; only Traefik publishes ports 80/443. The frontend's `proxy` mode enforces
 the HTTPS and single-client forwarding contract and canonical origin. The API
 trusts only the frontend service for forwarded headers. The runtime has no
 Traefik or Vault service.

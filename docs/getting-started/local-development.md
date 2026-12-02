@@ -83,7 +83,7 @@ constrained source route, matching production.
 
 Keep `docker-compose.override.yaml` for development: it supplies local image
 builds and the frontend's plain-HTTP, port-80 `direct` edge. Removing it selects
-the production runtime with a loopback HTTPS proxy edge and release images.
+the production runtime with a private Docker edge network and release images.
 
 The example override also starts a local segmentor and overrides three
 segmentation settings. To use Cloud Run models for all inference, edit your
