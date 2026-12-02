@@ -1,0 +1,17 @@
+[Unit]
+Description=Shared Lehigh Traefik edge
+Requires=docker.service
+After=docker.service network-online.target scribe.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/traefik
+ExecStart=/usr/bin/docker compose up -d --wait --wait-timeout 180
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=240
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

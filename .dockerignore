@@ -13,6 +13,7 @@ docker-compose.*
 .tools
 site
 secrets
+backups
 *.pem
 *.key
 *.p12

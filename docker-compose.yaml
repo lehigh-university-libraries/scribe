@@ -60,6 +60,41 @@ x-scribe-app-env: &scribe-app-env
   SERVER_TRUSTED_PROXY_HOSTS: frontend
 
 services:
+  scribe-backup: &database-backup
+    image: ghcr.io/lehigh-university-libraries/mysql-backup:main@sha256:a56fd24b86978b3949d7972f28e5c5902647f04b82a66ff539f05f02a1700ec7
+    environment:
+      DB_HOST: mysql
+      DB_USER: scribe
+      DB_NAME: scribe
+      BACKUP_CRON: "0 2 * * *"
+    secrets:
+      - source: mysql_password
+        target: DB_PASSWORD
+    volumes:
+      - ./backups/scribe:/db
+      - ./conf/mysql/backup-client.cnf:/root/.my.cnf:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "pgrep -f '^busybox crond -f ' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  triplet-backup:
+    <<: *database-backup
+    environment:
+      DB_HOST: mysql
+      DB_USER: scribe
+      DB_NAME: triplet
+      BACKUP_CRON: "0 2 * * *"
+    volumes:
+      - ./backups/triplet:/db
+      - ./conf/mysql/backup-client.cnf:/root/.my.cnf:ro
+
   mysql:
     image: mysql:8.4.8@sha256:2952e3be7807f06fc18de50b3ea1a632d5c70d63482ff7d7376fe3aa8999babf
     environment:

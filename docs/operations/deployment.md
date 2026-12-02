@@ -2,7 +2,7 @@
 
 Production runs from `/opt/scribe` on `vos.cc.lehigh.edu`, serving
 `https://scribe.lehigh.edu`. Docker Compose runs the frontend, API, MySQL 8.4,
-database-polling worker, Triplet, and PDF converter. Traefik runs separately
+database-polling worker, Triplet, PDF converter, and nightly database backups. Traefik runs separately
 from `/opt/traefik`, serving Scribe and livepoll and redirecting subscript to
 Scribe. See [host Traefik](host-traefik.md).
 
@@ -52,6 +52,17 @@ Terraform, and gcloud are not required on the VM. Keep `.env` mode 600 and
 protect the `secrets` directory. Nonsecret bind mounts such as
 `triplet.config.yaml` and `scripts/triplet-entrypoint.sh` must be readable by
 container users; do not clone the checkout with a restrictive `umask 077`.
+
+After manually verifying both stacks, run
+`sudo bash scripts/host/install-boot-units.sh` once from `/opt/scribe` to enable
+the supplied Scribe and shared Traefik systemd boot units. It refuses existing
+units and does not restart running containers. Units use the installed `.env`
+and cached images; they do not pull images or generate credentials at boot.
+Scribe starts after Docker, then Traefik starts after Scribe when both units
+are scheduled. Traefik does not require Scribe to be healthy to serve livepoll;
+keep livepoll's existing restart/boot arrangement and its network in place.
+Check both units and real HTTPS after an approved reboot. Stopping
+`traefik.service` affects all three public hostnames.
 
 Required production settings include:
 

@@ -62,6 +62,8 @@ run_browser_group() {
 
 run_recovery_group() {
   run_make backup-restore-smoke
+  run_make nightly-backup-smoke
+  run_make traefik-cert-reload-smoke
   run_make readiness-fixture-test
 }
 

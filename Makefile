@@ -33,6 +33,18 @@ doctor: ## Check the local Docker/Git toolchain and report optional host runtime
 	@./ci/doctor.sh
 
 .PHONY: pull
+.PHONY: backup
+.PHONY: nightly-backup-smoke traefik-cert-reload-smoke
+nightly-backup-smoke: ## Verify nightly scheduling and both database dumps/restores in isolation
+	@bash ./ci/nightly-backup_test.sh
+
+traefik-cert-reload-smoke: ## Verify the pinned Traefik reloads renewed certificates without restarting
+	@bash ./ci/traefik-cert-reload_test.sh
+
+backup: ## Take fresh logical dumps of both databases (nightly schedule runs separately)
+	@docker compose exec -T scribe-backup /command/with-contenv mysql-backup.sh
+	@docker compose exec -T triplet-backup /command/with-contenv mysql-backup.sh
+
 pull: ## Authenticate and pull the image digests configured in .env
 	@bash ./login-onprem-registry.sh
 	@docker compose pull
@@ -132,6 +144,7 @@ dependency-scan: ## Scan locked dependencies for fixed high and critical vulnera
 
 ops-tests: install-shell-tools ## Exercise local runtime, identity, secret, and recovery scripts
 	@bash ./ci/compose_test.sh
+	@bash ./ci/cert-hook_test.sh
 	@bash ./ci/database-password-file_test.sh
 	@bash ./ci/run-ci-network_test.sh
 	@bash ./ci/tool-version_test.sh

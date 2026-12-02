@@ -1,0 +1,4 @@
+# Match the application's private Docker-network MySQL transport. The backup
+# image uses MariaDB's client, which otherwise rejects MySQL's self-signed CA.
+[client]
+skip-ssl

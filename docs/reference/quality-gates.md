@@ -11,6 +11,8 @@ Required pull-request checks cover:
   image/page-order checks through Poppler;
 - OCR build tags and DB-backed ingest/revision acceptance tests;
 - isolated backup/restore integrity and expired-job recovery smoke tests;
+- nightly database image scheduling, file-secret dump/restore checks, and
+  certificate validation plus live Traefik certificate reload checks;
 - gosec, npm audits, and Trivy dependency
   plus credential scanning with a synthetic detection regression;
 - hash-locked segmentor Python transitives, repository dependency and secret

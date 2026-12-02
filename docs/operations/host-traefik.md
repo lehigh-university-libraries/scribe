@@ -49,8 +49,23 @@ and include its intermediate chain:
 The certificate directories are mounted read-only. If either path is a symlink,
 its target must also be available inside these mounted directories. Keep the
 private key restricted to root. Certificate renewal stays with the host's
-existing process; restart the Traefik service after replacing the certificate
-or key so it reloads them.
+existing SET process, which invokes `/usr/local/sbin/local-cert-hook` after
+delivering the pair. Install the repository's hook on vos with
+`sudo bash scripts/host/install-cert-hook.sh` from `/opt/scribe`. The installer
+refuses to replace any existing hook and immediately validates the current pair.
+Keep the installed hook, `/opt/traefik`, its dynamic directory and configuration
+root-owned and unwritable by other users. SET must report a nonzero hook exit
+as a renewal failure.
+
+The hook verifies the trust chain, all three hostnames, at least 24 hours of
+remaining validity, and matching public keys before touching
+`/opt/traefik/dynamic/apps.yaml`. Traefik's watched file provider then reloads
+the certificate without restarting either application. This relies on the
+existing **directory** mounts: individual certificate-file bind mounts would
+retain replaced inodes and require recreation. A failed validation leaves the
+dynamic configuration untouched; repair the delivered pair and rerun
+`sudo /usr/local/sbin/local-cert-hook`. Check the served certificate for all
+three names after installation and renewal, including its expiry and issuer.
 
 Traefik trusts no upstream forwarded headers: it is the public TLS edge, not
 a downstream proxy. Incoming `X-Forwarded-*` values are replaced, producing
@@ -71,3 +86,30 @@ DNS points all three names to this VM. Retain the OAuth redirect
 `https://scribe.lehigh.edu/auth/callback/google`. After updates, test real
 login, transcription/SSE, uploads, publication, PDF export, and livepoll voting
 and live updates. Routing checks alone do not verify those business flows.
+
+## SET host integration review
+
+This deployment retains its existing MySQL 8.4 volumes and private database
+network. Moving to SET Galera/HAProxy would be a separate database migration.
+The nightly Buildkit copies and renewal hook above fit the current topology.
+
+Before changing host-wide settings, inventory SET's Docker data root,
+containerd storage, syslog/ELK forwarding, syslog rotation, existing firewall
+rules, and allocated Docker subnets. Preserve livepoll and other stacks;
+application updates must not restart the Docker daemon or replace host rules.
+The current Compose networks use Docker's address allocation; reserve explicit
+non-overlapping subnets only after checking the host and campus routes.
+
+Lehigh's host-wide `docker-autoheal` monitors all containers, including stopped
+ones. Scribe retains a successful, exited `triplet-migrate` container as a
+startup dependency, so enabling that monitor unchanged would restart the
+migration job. Resolve this lifecycle conflict before installing autoheal.
+Existing `unless-stopped` restart policies cover process exits, not hung
+processes. Confirm both Compose projects recover after an approved host reboot.
+
+The edge currently has no Turnstile/captcha-protect integration. Adding the SET
+browser challenge requires host-specific credentials and route tests preserving
+OAuth callbacks, Connect APIs, IIIF, SSE, and livepoll clients. Do not apply a
+blanket challenge to these routes or assume the renewal/backup changes supply
+bot protection. Host monitoring, off-VM backup transport, and these remaining
+host settings require verification on vos; repository tests cannot attest them.

@@ -25,6 +25,16 @@ rendered="$(docker compose config --format json)"
 jq -e '
   .services as $s |
   ($s | has("frontend")) and
+  all(["scribe-backup", "triplet-backup"][]; . as $name |
+    ($s[$name].image | startswith("ghcr.io/lehigh-university-libraries/mysql-backup:main@sha256:")) and
+    $s[$name].environment.DB_HOST == "mysql" and
+    $s[$name].environment.DB_USER == "scribe" and
+    $s[$name].environment.BACKUP_CRON == "0 2 * * *" and
+    $s[$name].secrets == [{source: "mysql_password", target: "DB_PASSWORD"}] and
+    $s[$name].depends_on.mysql.condition == "service_healthy" and
+    ($s[$name].volumes | any(.target == "/db" and .type == "bind"))) and
+  $s["scribe-backup"].environment.DB_NAME == "scribe" and
+  $s["triplet-backup"].environment.DB_NAME == "triplet" and
   all($s[]; .build == null) and
   ($s.mysql.image | startswith("mysql:8.4.8@sha256:")) and
   all(["api", "worker", "triplet", "triplet-migrate"][]; . as $name |

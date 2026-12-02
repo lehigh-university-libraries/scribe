@@ -14,6 +14,7 @@ web/test-results
 mirador-scribe/node_modules
 mirador-scribe/dist
 /db
+/backups/
 internal/server/cache/sessions/*/original.hocr
 docker-compose.override.yaml
 .bin
