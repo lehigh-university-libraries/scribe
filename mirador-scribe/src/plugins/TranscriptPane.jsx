@@ -165,8 +165,9 @@ export function TranscriptPane({ canvasId, windowId, transcriptRows, paneWidth, 
             const region = regionByLine.get(row.id);
             const annotation = annotations.get(row.id);
             const box = annotationBBox(annotation);
-            const crop = !compact && imageService && box.w > 0 && box.h > 0
-              ? `${imageService.replace(/\/$/, '')}/${[box.x, box.y, box.w, box.h].map(Math.round).join(',')}/!800,80/0/default.jpg` : '';
+            const [x, y, width, height] = [box.x, box.y, box.w, box.h].map(Math.round);
+            const crop = !compact && imageService && width > 0 && height > 0
+              ? `${imageService.replace(/\/$/, '')}/${[x, y, width, height].join(',')}/!${Math.min(800, width)},${Math.min(80, height)}/0/default.jpg` : '';
             const heading = region && (index === 0 || regionByLine.get(transcriptRows[index - 1].id)?.id !== region.id) ? region.label : '';
             return (
               <div key={row.id}>
