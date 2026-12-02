@@ -39,10 +39,12 @@ chmod 0755 "$TEST_DIR/bin/trivy"
 
 mkdir -p \
   "$fixture/secrets" \
+  "$fixture/backups/scribe/daily" \
   "$fixture/nested/.env" \
   "$fixture/nested/gha-creds-directory.json"
 printf '%s\n' 'LOCAL_ONLY=value' >"$fixture/.env"
 printf '%s\n' 'local-token' >"$fixture/secrets/token"
+printf '%s\n' 'private-dump' >"$fixture/backups/scribe/daily/fixture.sql.gz"
 printf '%s\n' '{}' >"$fixture/nested/gha-creds-local.json"
 printf '%s\n' 'nested-local-token' >"$fixture/nested/.env/credential"
 printf '%s\n' '{}' >"$fixture/nested/gha-creds-directory.json/key"
@@ -56,6 +58,7 @@ grep -Fxq 'go.mod' "$scan_files" ||
   fail "the shared scan snapshot omitted a tracked source file"
 for excluded in \
   .env \
+  backups/scribe/daily/fixture.sql.gz \
   secrets/token \
   nested/.env/credential \
   nested/gha-creds-local.json \
@@ -67,6 +70,7 @@ done
 
 for rejected in \
   .env \
+  backups/scribe/daily/fixture.sql.gz \
   secrets/token \
   nested/.env/credential \
   nested/gha-creds-local.json \

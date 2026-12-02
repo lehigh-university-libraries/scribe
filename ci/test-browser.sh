@@ -86,6 +86,7 @@ if [ -n "${mysql_id}" ]; then
     --exclude=.tools \
     --exclude='gha-creds-*.json' \
     --exclude=secrets \
+    --exclude=backups \
     --exclude=terraform/.terraform \
     --exclude=site \
     --exclude='web/node_modules*' \

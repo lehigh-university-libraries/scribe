@@ -53,6 +53,7 @@ tar \
   --exclude=.tools \
   --exclude='gha-creds-*.json' \
   --exclude=secrets \
+  --exclude=backups \
   --exclude=site \
   --exclude=terraform/.terraform \
   --exclude=terraform/foundation/.terraform \

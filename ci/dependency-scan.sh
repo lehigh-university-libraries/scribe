@@ -35,7 +35,8 @@ refuse_tracked_runtime_secrets() {
       .env | .env/* | */.env | */.env/* | \
         gha-creds-*.json | gha-creds-*.json/* | \
         */gha-creds-*.json | */gha-creds-*.json/* | \
-        secrets | secrets/* | */secrets | */secrets/*)
+        secrets | secrets/* | */secrets | */secrets/* | \
+        backups | backups/* | */backups | */backups/*)
         rejected+=("$path")
         ;;
     esac
@@ -76,6 +77,7 @@ tar \
   --exclude=.tools \
   --exclude='gha-creds-*.json' \
   --exclude=secrets \
+  --exclude=backups \
   --exclude=site \
   --exclude=terraform/.terraform \
   --exclude='web/node_modules*' \
