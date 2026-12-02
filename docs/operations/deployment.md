@@ -108,8 +108,16 @@ fallbacks).
 Use a Linux VM with Docker Engine and Compose 2.24.4 or newer, persistent
 storage, and outbound HTTPS to Google token, Secret Manager, and registered
 Cloud Run endpoints. The VM runtime identity does not need GCS, Cloud SQL,
-Pub/Sub, or Terraform permissions. Pull private release images with an
-operator/registry identity; the application key has no registry reader grant.
+Pub/Sub, or Terraform permissions. Terraform grants the VM service account
+`roles/artifactregistry.reader` on the shared `internal` repository only.
+Apply the updated prod Terraform configuration before pulling images.
+Run `login-onprem-registry.sh` on the VM as the same user that runs Docker
+Compose; it uses `secrets/GOOGLE_APPLICATION_CREDENTIALS` with Docker's
+`_json_key` login. The cutover file runs this before pulling images.
+Docker stores the credential in that user's Docker configuration, so protect
+it along with the original key. Login again after rotating the VM key.
+This avoids expiring operator access tokens and requires no VM gcloud install.
+See [Artifact Registry authentication](https://docs.cloud.google.com/artifact-registry/docs/docker/authentication#json-key).
 Do not install operator gcloud ADC in containers.
 
 In the existing prod Terraform workspace, first prepare the identity while

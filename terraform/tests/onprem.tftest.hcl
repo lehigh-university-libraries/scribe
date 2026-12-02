@@ -37,6 +37,17 @@ run "cutover_vm" {
   command = plan
   variables { cloud_application_enabled = false }
   assert {
+    condition = (
+      length(google_artifact_registry_repository_iam_member.onprem_reader) == 1 &&
+      google_artifact_registry_repository_iam_member.onprem_reader[0].project == "example-project" &&
+      google_artifact_registry_repository_iam_member.onprem_reader[0].location == "us" &&
+      google_artifact_registry_repository_iam_member.onprem_reader[0].repository == "internal" &&
+      google_artifact_registry_repository_iam_member.onprem_reader[0].role == "roles/artifactregistry.reader" &&
+      google_artifact_registry_repository_iam_member.onprem_reader[0].member == "serviceAccount:vm-scribe@example-project.iam.gserviceaccount.com"
+    )
+    error_message = "The VM identity must have repository-scoped image pull access."
+  }
+  assert {
     condition     = length(module.ollama_services) > 0 && length(module.kraken) > 0 && length(google_secret_manager_secret_iam_member.onprem_bootstrap) == 3 && !contains(keys(google_secret_manager_secret_iam_member.onprem_bootstrap), "database")
     error_message = "Cutover must retain inference and scoped bootstrap access."
   }
@@ -50,6 +61,11 @@ run "cutover_vm" {
   }
 }
 
+override_resource {
+  override_during = plan
+  target          = google_service_account.onprem
+  values          = { email = "vm-scribe@example-project.iam.gserviceaccount.com" }
+}
 override_resource {
   override_during = plan
   target          = google_secret_manager_secret.bootstrap

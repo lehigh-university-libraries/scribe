@@ -58,6 +58,15 @@ resource "google_service_account_key" "onprem" {
   service_account_id = google_service_account.onprem[0].name
 }
 
+resource "google_artifact_registry_repository_iam_member" "onprem_reader" {
+  count      = var.onprem_enabled ? 1 : 0
+  project    = var.project_id
+  location   = local.shared_artifact_registry_location
+  repository = local.shared_artifact_registry_repository
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.onprem[0].email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "onprem_bootstrap" {
   for_each  = var.onprem_enabled ? { for key, path in local.bootstrap_paths : key => path if key != "database" } : {}
   project   = var.project_id
