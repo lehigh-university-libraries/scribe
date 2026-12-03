@@ -22,7 +22,7 @@ func newMistralClient(descriptor Provider, model string) (providers.Client, erro
 		return nil, err
 	}
 	client, err := mistral.NewClient(mistral.Options{
-		Endpoint: endpoint.URL, HTTPClient: descriptor.vendorHTTPClient,
+		Endpoint: endpoint.URL, HTTPClient: diagnosticHTTPClient(descriptor.vendorHTTPClient),
 		APIKey: providerCredentialSource(descriptor), Timeout: descriptor.Limits.Timeout,
 		MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: descriptor.Limits.MaxResponseBytes,
 	})
@@ -35,7 +35,7 @@ func newOpenAIClient(descriptor Provider, model string) (providers.Client, error
 		return nil, err
 	}
 	client, err := openai.NewClient(openai.Options{
-		HTTPClient:       descriptor.vendorHTTPClient,
+		HTTPClient:       diagnosticHTTPClient(descriptor.vendorHTTPClient),
 		Endpoint:         endpoint.URL,
 		APIKey:           providerCredentialSource(descriptor),
 		Timeout:          descriptor.Limits.Timeout,
@@ -55,7 +55,7 @@ func newGeminiClient(descriptor Provider, model string) (providers.Client, error
 		return nil, err
 	}
 	client, err := gemini.NewClient(gemini.Options{
-		HTTPClient:              descriptor.vendorHTTPClient,
+		HTTPClient:              diagnosticHTTPClient(descriptor.vendorHTTPClient),
 		Endpoint:                endpoint.URL,
 		APIKey:                  providerCredentialSource(descriptor),
 		Timeout:                 descriptor.Limits.Timeout,

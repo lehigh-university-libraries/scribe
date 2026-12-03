@@ -80,10 +80,15 @@ INSERT INTO provider_call_audits (
 		WorkspaceID: workspaceID, SessionID: "audit-" + suffix, ItemImageID: &imageID,
 		Provider: "gemini", Model: "gemini-test", Operation: "transcribe",
 		ErrorMessage: "provider request failed", HTTPStatus: &status, DurationMS: 42,
+		DiagnosticResponse: `{"response":"fixture failure","truncated":false}`,
 	}); err != nil {
 		t.Fatalf("create provider call audit: %v", err)
 	}
 
+	var captured string
+	if err := database.QueryRow(`SELECT diagnostic_response FROM provider_call_audits WHERE workspace_id = ? AND session_id = ?`, workspaceID, "audit-"+suffix).Scan(&captured); err != nil || captured != `{"response":"fixture failure","truncated":false}` {
+		t.Fatalf("persisted diagnostic = %q, error = %v", captured, err)
+	}
 	var databaseBytes uint64
 	if err := database.QueryRow(`
 SELECT database_bytes

@@ -40,19 +40,20 @@ type Service struct {
 }
 
 type ProviderCallAuditRecord struct {
-	InputTokens   uint64
-	OutputTokens  uint64
-	ThoughtTokens uint64
-	WorkspaceID   uint64
-	SessionID     string
-	ItemImageID   *uint64
-	ContextID     *uint64
-	Provider      string
-	Model         string
-	Operation     string
-	ErrorMessage  string
-	HTTPStatus    *int
-	DurationMS    int64
+	DiagnosticResponse string
+	InputTokens        uint64
+	OutputTokens       uint64
+	ThoughtTokens      uint64
+	WorkspaceID        uint64
+	SessionID          string
+	ItemImageID        *uint64
+	ContextID          *uint64
+	Provider           string
+	Model              string
+	Operation          string
+	ErrorMessage       string
+	HTTPStatus         *int
+	DurationMS         int64
 }
 
 type ProviderCallAuditLogger func(context.Context, ProviderCallAuditRecord)
@@ -173,7 +174,7 @@ func (s *Service) auditProviderCall(ctx context.Context, record ProviderCallAudi
 	if s == nil {
 		return
 	}
-	if record.ErrorMessage != "" && record.ErrorMessage != "provider output token limit reached" {
+	if record.ErrorMessage != "" && !safeAuditFailure(record.ErrorMessage) {
 		record.ErrorMessage = redactProviderError(errors.New(record.ErrorMessage), record.HTTPStatus).Error()
 	}
 	meta := providerCallMetadataFromContext(ctx)
@@ -214,7 +215,7 @@ func (s *Service) auditProviderCall(ctx context.Context, record ProviderCallAudi
 		attrs = append(attrs, "http_status", *record.HTTPStatus)
 	}
 	if record.ErrorMessage != "" {
-		attrs = append(attrs, "category", hocrFailureProvider, "failure", record.ErrorMessage)
+		attrs = append(attrs, "category", hocrFailureProvider, "failure", record.ErrorMessage, "diagnostic_response_captured", record.DiagnosticResponse != "")
 		slog.Warn("provider call", attrs...)
 	} else {
 		slog.Info("provider call", attrs...)
@@ -686,6 +687,10 @@ func (s *Service) extractTextWithProvider(
 	operation string,
 ) (string, error) {
 	started := time.Now()
+	var capture *providerregistry.DiagnosticResponse
+	if providerDiagnosticsEnabled() {
+		ctx, capture = providerregistry.WithDiagnosticResponse(ctx)
+	}
 	result, err := client.Extract(ctx, providers.Request{
 		Model:       config.Model,
 		Prompt:      config.Prompt,
@@ -697,6 +702,9 @@ func (s *Service) extractTextWithProvider(
 		result.Text = ""
 		err = &providerRequestError{message: "provider repeated transcription instructions", cause: ErrNoTranscription}
 	}
+	if err == nil && (strings.TrimSpace(result.Text) == "" || s.isRefusalOrIllegible(result.Text)) {
+		err = &providerRequestError{message: "provider returned no transcription", cause: ErrNoTranscription}
+	}
 	redactedErr := redactProviderError(err, nil)
 	record := ProviderCallAuditRecord{
 		Provider: providerName, Model: config.Model, Operation: operation,
@@ -707,6 +715,7 @@ func (s *Service) extractTextWithProvider(
 	}
 	if redactedErr != nil {
 		record.ErrorMessage = redactedErr.Error()
+		record.DiagnosticResponse = diagnosticResponse(ctx, capture)
 		if providerErr, ok := redactedErr.(*providerRequestError); ok && providerErr.status != 0 {
 			record.HTTPStatus = &providerErr.status
 		}

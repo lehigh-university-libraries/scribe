@@ -331,7 +331,8 @@ type StorageConfig struct {
 }
 
 type AuditConfig struct {
-	ProviderCallRetention time.Duration `yaml:"provider_call_retention"`
+	ProviderFailureDiagnostics bool          `yaml:"provider_failure_diagnostics"`
+	ProviderCallRetention      time.Duration `yaml:"provider_call_retention"`
 }
 
 // ObservabilityConfig controls the bounded OpenTelemetry export pipeline.

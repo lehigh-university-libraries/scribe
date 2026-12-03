@@ -112,8 +112,45 @@ Use the generated Connect APIs for diagnostic data:
 `ContextService.GetContextMetrics` reports context-quality metrics and
 `ItemService.ListItemProviderCallAudits` reports per-item provider calls.
 Provider audits contain bounded metadata and categorical errors, never prompts
-or provider request/response bodies. Neither capability has a parallel REST
-route. Remote layout detection emits `operation=segment_image` with the
+or provider request bodies. Opt-in failed-response capture is described below.
+Neither capability has a parallel REST route. Remote layout detection emits `operation=segment_image` with the
 registered segmentation selection, duration, and (on failure) only a redacted
 provider category and HTTP status. It never records the endpoint, image path,
 response body, or detected document text.
+
+## Advanced provider failure diagnostics
+
+Set `audit.provider_failure_diagnostics: true` in `config.yaml` and its embedded
+copy, rebuild the backend image, and recreate API and worker containers to enable
+failed-response capture. It is off by default. Fixed failure descriptions such
+as invalid response, no transcription, and output limit remain visible in normal
+logs; `diagnostic_response_captured=true` identifies a captured failure.
+
+In this mode, transcription adapters retain the first 4 KiB of each failed
+HTTP response, including HTTP 200 responses rejected by the adapter or yielding
+no usable transcription. Successful responses are discarded. The database
+`provider_call_audits.diagnostic_response` column contains a JSON envelope with
+`response` and `truncated`; malformed remote JSON is preserved as a string.
+Request bodies, URLs, and headers are never captured. Known configured API keys
+and outgoing authentication tokens are redacted. Responses can still contain
+sensitive document text: this column is restricted to operators with database
+access and is omitted from logs and the item audit API.
+
+Inspect a specific workspace and image with a read-only SQL client:
+
+```sql
+SELECT id, created_at, provider, model, error_message, http_status,
+       diagnostic_response
+FROM provider_call_audits
+WHERE workspace_id = 2 AND item_image_id = 34
+  AND diagnostic_response IS NOT NULL
+ORDER BY id DESC
+LIMIT 20;
+```
+
+Capture shares audit storage quota accounting, item/workspace deletion, and
+`audit.provider_call_retention` (default 30 days). Disable capture and recreate
+the containers after investigation; existing captures expire through retention.
+Audit writes use a separate five-second budget so job cancellation does not
+immediately discard failure evidence. No response can be recovered for calls
+made before capture was enabled, or for failures before an HTTP body is read.

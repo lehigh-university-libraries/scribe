@@ -23,22 +23,23 @@ const (
 )
 
 type ProviderCallAudit struct {
-	InputTokens   uint64    `json:"input_tokens"`
-	OutputTokens  uint64    `json:"output_tokens"`
-	ThoughtTokens uint64    `json:"thought_tokens"`
-	ID            uint64    `json:"id"`
-	WorkspaceID   uint64    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	ItemImageID   *uint64   `json:"item_image_id,omitempty"`
-	ContextID     *uint64   `json:"context_id,omitempty"`
-	Provider      string    `json:"provider"`
-	Model         string    `json:"model"`
-	Operation     string    `json:"operation"`
-	ErrorMessage  string    `json:"error_message,omitempty"`
-	HTTPStatus    *int      `json:"http_status,omitempty"`
-	DurationMS    int64     `json:"duration_ms"`
-	DatabaseBytes uint64    `json:"-"`
-	CreatedAt     time.Time `json:"created_at"`
+	DiagnosticResponse string    `json:"-"`
+	InputTokens        uint64    `json:"input_tokens"`
+	OutputTokens       uint64    `json:"output_tokens"`
+	ThoughtTokens      uint64    `json:"thought_tokens"`
+	ID                 uint64    `json:"id"`
+	WorkspaceID        uint64    `json:"workspace_id"`
+	SessionID          string    `json:"session_id,omitempty"`
+	ItemImageID        *uint64   `json:"item_image_id,omitempty"`
+	ContextID          *uint64   `json:"context_id,omitempty"`
+	Provider           string    `json:"provider"`
+	Model              string    `json:"model"`
+	Operation          string    `json:"operation"`
+	ErrorMessage       string    `json:"error_message,omitempty"`
+	HTTPStatus         *int      `json:"http_status,omitempty"`
+	DurationMS         int64     `json:"duration_ms"`
+	DatabaseBytes      uint64    `json:"-"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 type ItemProviderCallAudit struct {
@@ -108,16 +109,17 @@ func (s *ProviderCallAuditStore) Create(ctx context.Context, audit ProviderCallA
 		return fmt.Errorf("insert provider call audit: workspace ID is out of range")
 	}
 	result, err := queries.InsertProviderCallAudit(ctx, db.InsertProviderCallAuditParams{
-		AuditWorkspaceID:  int64(normalized.WorkspaceID), // #nosec G115 -- checked immediately below.
-		AuditSessionID:    nullString(normalized.SessionID),
-		AuditItemImageID:  uint64ToNullInt64(normalized.ItemImageID),
-		AuditContextID:    uint64ToNullInt64(normalized.ContextID),
-		AuditProvider:     normalized.Provider,
-		AuditModel:        normalized.Model,
-		AuditOperation:    normalized.Operation,
-		AuditErrorMessage: nullString(normalized.ErrorMessage),
-		AuditHttpStatus:   providerAuditHTTPStatus(normalized.HTTPStatus),
-		AuditInputTokens:  normalized.InputTokens, AuditOutputTokens: normalized.OutputTokens, AuditThoughtTokens: normalized.ThoughtTokens,
+		AuditWorkspaceID:        int64(normalized.WorkspaceID), // #nosec G115 -- checked immediately below.
+		AuditSessionID:          nullString(normalized.SessionID),
+		AuditItemImageID:        uint64ToNullInt64(normalized.ItemImageID),
+		AuditContextID:          uint64ToNullInt64(normalized.ContextID),
+		AuditProvider:           normalized.Provider,
+		AuditModel:              normalized.Model,
+		AuditOperation:          normalized.Operation,
+		AuditErrorMessage:       nullString(normalized.ErrorMessage),
+		AuditDiagnosticResponse: nullString(normalized.DiagnosticResponse),
+		AuditHttpStatus:         providerAuditHTTPStatus(normalized.HTTPStatus),
+		AuditInputTokens:        normalized.InputTokens, AuditOutputTokens: normalized.OutputTokens, AuditThoughtTokens: normalized.ThoughtTokens,
 		AuditDurationMs:    uint64(normalized.DurationMS), // #nosec G115 -- normalizeProviderCallAudit rejects negative durations.
 		AuditDatabaseBytes: normalized.DatabaseBytes,
 	})
@@ -314,7 +316,8 @@ func normalizeProviderCallAudit(audit ProviderCallAudit) (ProviderCallAudit, err
 		return ProviderCallAudit{}, fmt.Errorf("error message is not valid UTF-8")
 	}
 	audit.ErrorMessage = truncateUTF8Bytes(audit.ErrorMessage, maxProviderAuditErrorBytes)
-	audit.DatabaseBytes = uint64(len(audit.SessionID) + len(audit.Provider) + len(audit.Model) + len(audit.Operation) + len(audit.ErrorMessage))
+	audit.DiagnosticResponse = truncateUTF8Bytes(strings.ToValidUTF8(audit.DiagnosticResponse, "�"), 32<<10)
+	audit.DatabaseBytes = uint64(len(audit.DiagnosticResponse) + len(audit.SessionID) + len(audit.Provider) + len(audit.Model) + len(audit.Operation) + len(audit.ErrorMessage))
 	if audit.DatabaseBytes < providerAuditMinimumQuotaBytes {
 		audit.DatabaseBytes = providerAuditMinimumQuotaBytes
 	}
