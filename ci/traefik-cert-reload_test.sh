@@ -32,7 +32,7 @@ http:
       service: noop@internal
       tls: {}
 YAML
-docker create --name "$name" traefik:v3.7.16@sha256:1336e85aaed293bd63d005086e0dd013b04078b26aaeb1c18b26a2f928af7e65 --configFile=/traefik.yaml >/dev/null
+docker create --name "$name" traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17 --configFile=/traefik.yaml >/dev/null
 docker cp "$fixture/traefik.yaml" "$name:/traefik.yaml"
 mkdir "$fixture/dynamic"
 cp "$fixture/apps.yaml" "$fixture/dynamic/apps.yaml"

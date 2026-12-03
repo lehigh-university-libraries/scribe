@@ -42,7 +42,7 @@ jq -e '
   $s["scribe-backup"].environment.DB_NAME == "scribe" and
   $s["triplet-backup"].environment.DB_NAME == "triplet" and
   all($s[]; .build == null) and
-  ($s.mysql.image | startswith("mysql:8.4.8@sha256:")) and
+  ($s.mysql.image | startswith("mysql:8.4.13@sha256:")) and
   all(["api", "worker", "triplet", "triplet-migrate"][]; . as $name |
     $s[$name].environment.DATABASE_PASSWORD_FILE == "/run/secrets/mysql_password" and
     ($s[$name].secrets | any(.source == "mysql_password"))) and
@@ -85,7 +85,7 @@ development="$(docker compose -f docker-compose.yaml -f docker-compose.override-
 jq -e '.services as $s |
   all(["api", "worker", "pdf-export"][]; . as $name | $s[$name].image == "scribe-api:local") and
   $s.frontend.image == "scribe-frontend:local" and
-  ($s.triplet.image | startswith("ghcr.io/libops/triplet:v1.3.2@sha256:")) and
+  ($s.triplet.image | startswith("ghcr.io/libops/triplet:v1.3.3@sha256:")) and
   $s.triplet.image == $s["triplet-migrate"].image and
   $s.api.build.dockerfile == "Dockerfile" and
   $s.frontend.build.dockerfile == "Dockerfile.frontend" and
