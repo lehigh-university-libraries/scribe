@@ -376,3 +376,8 @@ skip all source hOCR fetches and queue every Canvas with the selected context.
 The flag is included in import idempotency: changing it requires a new key.
 The source manifest remains provenance. Manifest and image access are
 anonymous, so only publicly viewable paged content is supported.
+
+`audit.provider_failure_diagnostics` defaults to `false`. Enable it temporarily
+to retain bounded failed transcription responses for operator SQL debugging;
+see [advanced diagnostics](observability.md#advanced-provider-failure-diagnostics).
+It does not expose response bodies in logs or the item audit API.

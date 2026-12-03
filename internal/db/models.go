@@ -825,23 +825,24 @@ type OcrRun struct {
 }
 
 type ProviderCallAudit struct {
-	ID             uint64         `json:"id"`
-	WorkspaceID    uint64         `json:"workspace_id"`
-	SessionID      sql.NullString `json:"session_id"`
-	ItemImageID    sql.NullInt64  `json:"item_image_id"`
-	ContextID      sql.NullInt64  `json:"context_id"`
-	ContextScopeID sql.NullInt64  `json:"context_scope_id"`
-	Provider       string         `json:"provider"`
-	Model          string         `json:"model"`
-	Operation      string         `json:"operation"`
-	ErrorMessage   sql.NullString `json:"error_message"`
-	HttpStatus     sql.NullInt32  `json:"http_status"`
-	DurationMs     uint64         `json:"duration_ms"`
-	DatabaseBytes  uint64         `json:"database_bytes"`
-	CreatedAt      time.Time      `json:"created_at"`
-	InputTokens    uint64         `json:"input_tokens"`
-	OutputTokens   uint64         `json:"output_tokens"`
-	ThoughtTokens  uint64         `json:"thought_tokens"`
+	ID                 uint64         `json:"id"`
+	WorkspaceID        uint64         `json:"workspace_id"`
+	SessionID          sql.NullString `json:"session_id"`
+	ItemImageID        sql.NullInt64  `json:"item_image_id"`
+	ContextID          sql.NullInt64  `json:"context_id"`
+	ContextScopeID     sql.NullInt64  `json:"context_scope_id"`
+	Provider           string         `json:"provider"`
+	Model              string         `json:"model"`
+	Operation          string         `json:"operation"`
+	ErrorMessage       sql.NullString `json:"error_message"`
+	HttpStatus         sql.NullInt32  `json:"http_status"`
+	DurationMs         uint64         `json:"duration_ms"`
+	DatabaseBytes      uint64         `json:"database_bytes"`
+	CreatedAt          time.Time      `json:"created_at"`
+	InputTokens        uint64         `json:"input_tokens"`
+	OutputTokens       uint64         `json:"output_tokens"`
+	ThoughtTokens      uint64         `json:"thought_tokens"`
+	DiagnosticResponse sql.NullString `json:"diagnostic_response"`
 }
 
 type ProviderSecret struct {

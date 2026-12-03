@@ -148,3 +148,8 @@ Page 1 / Page 2 are annotation `label` metadata, never supplementing OCR text.
 The detector uses a line's left edge to choose its physical page, and the editor
 uses that same rule after geometry edits. Detection accuracy remains unproven
 on representative real scans, margin notes, and fold-crossing handwriting.
+
+Opt-in advanced provider diagnostics retain bounded failed transcription response
+bodies in the existing workspace-scoped audit rows, outside canonical OCR state.
+See [observability](../operations/observability.md#advanced-provider-failure-diagnostics)
+for activation, restricted SQL inspection, redaction, and retention.

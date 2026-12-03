@@ -280,18 +280,21 @@ func NewHandler(
 
 func providerCallAuditLogger(audits *store.ProviderCallAuditStore) hocr.ProviderCallAuditLogger {
 	return func(ctx context.Context, record hocr.ProviderCallAuditRecord) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
 		if err := audits.Create(ctx, store.ProviderCallAudit{
 			InputTokens: record.InputTokens, OutputTokens: record.OutputTokens, ThoughtTokens: record.ThoughtTokens,
-			WorkspaceID:  record.WorkspaceID,
-			SessionID:    record.SessionID,
-			ItemImageID:  record.ItemImageID,
-			ContextID:    record.ContextID,
-			Provider:     record.Provider,
-			Model:        record.Model,
-			Operation:    record.Operation,
-			ErrorMessage: record.ErrorMessage,
-			HTTPStatus:   record.HTTPStatus,
-			DurationMS:   record.DurationMS,
+			WorkspaceID:        record.WorkspaceID,
+			SessionID:          record.SessionID,
+			ItemImageID:        record.ItemImageID,
+			ContextID:          record.ContextID,
+			Provider:           record.Provider,
+			Model:              record.Model,
+			Operation:          record.Operation,
+			ErrorMessage:       record.ErrorMessage,
+			DiagnosticResponse: record.DiagnosticResponse,
+			HTTPStatus:         record.HTTPStatus,
+			DurationMS:         record.DurationMS,
 		}); err != nil {
 			slog.Warn("failed to persist provider call audit", "error_type", safeLogErrorType(err), "provider", record.Provider, "model", record.Model, "operation", record.Operation)
 		}

@@ -30,6 +30,7 @@ func newOllamaClient(descriptor Provider, model string) (providers.Client, error
 	}
 	client, err := ollama.NewClient(ollama.Options{
 		Endpoint:         endpoint.URL,
+		HTTPClient:       diagnosticHTTPClient(nil),
 		Authenticator:    authenticator,
 		Timeout:          descriptor.Limits.Timeout,
 		MaxImageBytes:    uploadlimits.MaxImageBytes,

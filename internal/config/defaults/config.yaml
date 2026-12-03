@@ -116,6 +116,7 @@ annotation:
   triplet_presentation_write_token: "${TRIPLET_PRESENTATION_WRITE_TOKEN:-}"
 
 audit:
+  provider_failure_diagnostics: false
   provider_call_retention: 720h
 
 observability:

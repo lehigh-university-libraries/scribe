@@ -95,3 +95,9 @@ pointer per item image used by reads and correction metrics; creation time is
 never used as a concurrency or current-state signal. Reprocessing completes its
 operation reservation in the same transaction that advances this pointer, so
 HTTP retries can replay the committed IDs without repeating model work.
+
+An operator-controlled diagnostic option can capture bounded failed transcription
+HTTP responses into private provider audit rows. This capture wraps the existing
+adapter transport; vendor parsing remains in HTR. It never records requests or
+headers and never exposes response bodies through logs or the item audit API.
+See [advanced diagnostics](../operations/observability.md#advanced-provider-failure-diagnostics).

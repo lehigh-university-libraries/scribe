@@ -66,6 +66,7 @@ INSERT INTO provider_call_audits (
   model,
   operation,
   error_message,
+  diagnostic_response,
   http_status,
   input_tokens,
   output_tokens,
@@ -78,6 +79,7 @@ INSERT INTO provider_call_audits (
   ?,
   ?,
   c.scope_id,
+  ?,
   ?,
   ?,
   ?,
@@ -105,20 +107,21 @@ WHERE (? IS NULL OR c.id IS NOT NULL)
 `
 
 type InsertProviderCallAuditParams struct {
-	AuditWorkspaceID   int64          `json:"audit_workspace_id"`
-	AuditSessionID     sql.NullString `json:"audit_session_id"`
-	AuditItemImageID   sql.NullInt64  `json:"audit_item_image_id"`
-	AuditContextID     sql.NullInt64  `json:"audit_context_id"`
-	AuditProvider      string         `json:"audit_provider"`
-	AuditModel         string         `json:"audit_model"`
-	AuditOperation     string         `json:"audit_operation"`
-	AuditErrorMessage  sql.NullString `json:"audit_error_message"`
-	AuditHttpStatus    sql.NullInt32  `json:"audit_http_status"`
-	AuditInputTokens   uint64         `json:"audit_input_tokens"`
-	AuditOutputTokens  uint64         `json:"audit_output_tokens"`
-	AuditThoughtTokens uint64         `json:"audit_thought_tokens"`
-	AuditDurationMs    uint64         `json:"audit_duration_ms"`
-	AuditDatabaseBytes uint64         `json:"audit_database_bytes"`
+	AuditWorkspaceID        int64          `json:"audit_workspace_id"`
+	AuditSessionID          sql.NullString `json:"audit_session_id"`
+	AuditItemImageID        sql.NullInt64  `json:"audit_item_image_id"`
+	AuditContextID          sql.NullInt64  `json:"audit_context_id"`
+	AuditProvider           string         `json:"audit_provider"`
+	AuditModel              string         `json:"audit_model"`
+	AuditOperation          string         `json:"audit_operation"`
+	AuditErrorMessage       sql.NullString `json:"audit_error_message"`
+	AuditDiagnosticResponse sql.NullString `json:"audit_diagnostic_response"`
+	AuditHttpStatus         sql.NullInt32  `json:"audit_http_status"`
+	AuditInputTokens        uint64         `json:"audit_input_tokens"`
+	AuditOutputTokens       uint64         `json:"audit_output_tokens"`
+	AuditThoughtTokens      uint64         `json:"audit_thought_tokens"`
+	AuditDurationMs         uint64         `json:"audit_duration_ms"`
+	AuditDatabaseBytes      uint64         `json:"audit_database_bytes"`
 }
 
 func (q *Queries) InsertProviderCallAudit(ctx context.Context, arg InsertProviderCallAuditParams) (sql.Result, error) {
@@ -131,6 +134,7 @@ func (q *Queries) InsertProviderCallAudit(ctx context.Context, arg InsertProvide
 		arg.AuditModel,
 		arg.AuditOperation,
 		arg.AuditErrorMessage,
+		arg.AuditDiagnosticResponse,
 		arg.AuditHttpStatus,
 		arg.AuditInputTokens,
 		arg.AuditOutputTokens,
