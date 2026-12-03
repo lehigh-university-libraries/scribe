@@ -323,3 +323,5 @@ zensical==0.1.5 \
     --hash=sha256:c3caf5893bdf28b61821073153989279e01f13bcbf59cdbb4d78bf7aa73409b1 \
     --hash=sha256:ddebabd31d11111cefe105703c151c5585274737c7b45f0ec7cd0b3495023cd0 \
     --hash=sha256:ec6e5bd33d5cadfecaec7fb31aa3b4a4033c8f8cb5f298ac4fd3eb49c4841133
+zensical-ui==0.0.44 \
+    --hash=sha256:d3f15987042c1b9930df85418a1400c52a3bec96e310e35d42e4f9e69ffd8b9b

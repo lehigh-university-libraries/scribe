@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GO_TEST_IMAGE="${GO_TEST_IMAGE:-golang:1.27.3-alpine@sha256:b8c9b82affbbb82a020bbcf998dad2ba9516944ac7e883524642a481a9505e9c}"
+GO_TEST_IMAGE="${GO_TEST_IMAGE:-golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Error: docker is required to test OCR build tags." >&2

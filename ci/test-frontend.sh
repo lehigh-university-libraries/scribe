@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FRONTEND_TEST_IMAGE="${FRONTEND_TEST_IMAGE:-node:24.22.2-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85}"
+FRONTEND_TEST_IMAGE="${FRONTEND_TEST_IMAGE:-node:24.23.0-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Error: docker is required to run frontend tests." >&2

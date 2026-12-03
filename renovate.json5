@@ -1,5 +1,12 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  packageRules: [
+    {
+      // OCR binary wheels are locked to the reviewed Python 3.13 ABI.
+      matchPackageNames: ["python"],
+      allowedVersions: "<3.14",
+    },
+  ],
   extends: [
     'github>lehigh-university-libraries/renovate-config',
     'github>lehigh-university-libraries/renovate-config:weeklyBump.json5',
