@@ -916,8 +916,11 @@ type TranscriptionQueueSummary struct {
 	ItemsWithWaitingPages int64                  `protobuf:"varint,1,opt,name=items_with_waiting_pages,json=itemsWithWaitingPages,proto3" json:"items_with_waiting_pages,omitempty"`
 	WaitingPages          int64                  `protobuf:"varint,2,opt,name=waiting_pages,json=waitingPages,proto3" json:"waiting_pages,omitempty"`
 	ProcessingPages       int64                  `protobuf:"varint,3,opt,name=processing_pages,json=processingPages,proto3" json:"processing_pages,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Pages in the workspace whose canonical AnnotationPage has OCR annotations,
+	// whether from a transcription job or an hOCR import.
+	TranscribedPages int64 `protobuf:"varint,4,opt,name=transcribed_pages,json=transcribedPages,proto3" json:"transcribed_pages,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TranscriptionQueueSummary) Reset() {
@@ -967,6 +970,13 @@ func (x *TranscriptionQueueSummary) GetWaitingPages() int64 {
 func (x *TranscriptionQueueSummary) GetProcessingPages() int64 {
 	if x != nil {
 		return x.ProcessingPages
+	}
+	return 0
+}
+
+func (x *TranscriptionQueueSummary) GetTranscribedPages() int64 {
+	if x != nil {
+		return x.TranscribedPages
 	}
 	return 0
 }
@@ -1231,11 +1241,12 @@ const file_scribe_v1_transcription_proto_rawDesc = "" +
 	"\x1dListTranscriptionJobsResponse\x126\n" +
 	"\x04jobs\x18\x01 \x03(\v2\".scribe.v1.TranscriptionJobSummaryR\x04jobs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12:\n" +
-	"\x05queue\x18\x03 \x01(\v2$.scribe.v1.TranscriptionQueueSummaryR\x05queue\"\xa4\x01\n" +
+	"\x05queue\x18\x03 \x01(\v2$.scribe.v1.TranscriptionQueueSummaryR\x05queue\"\xd1\x01\n" +
 	"\x19TranscriptionQueueSummary\x127\n" +
 	"\x18items_with_waiting_pages\x18\x01 \x01(\x03R\x15itemsWithWaitingPages\x12#\n" +
 	"\rwaiting_pages\x18\x02 \x01(\x03R\fwaitingPages\x12)\n" +
-	"\x10processing_pages\x18\x03 \x01(\x03R\x0fprocessingPages\"B\n" +
+	"\x10processing_pages\x18\x03 \x01(\x03R\x0fprocessingPages\x12+\n" +
+	"\x11transcribed_pages\x18\x04 \x01(\x03R\x10transcribedPages\"B\n" +
 	"\x1dStreamTranscriptionJobRequest\x12!\n" +
 	"\x06job_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\x05jobId\"O\n" +

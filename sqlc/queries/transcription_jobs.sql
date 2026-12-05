@@ -94,6 +94,14 @@ JOIN item_images ii ON ii.id = tj.item_image_id AND ii.workspace_id = tj.workspa
 WHERE tj.workspace_id = sqlc.arg(workspace_id)
   AND tj.status IN ('pending', 'running');
 
+-- name: CountWorkspaceTranscribedPages :one
+-- A page is transcribed once its canonical AnnotationPage has at least one
+-- annotation. The (workspace_id, item_image_id, id) primary key makes this an
+-- index-only count.
+SELECT COUNT(DISTINCT item_image_id) AS transcribed_pages
+FROM annotations
+WHERE workspace_id = sqlc.arg(workspace_id);
+
 -- name: GetTranscriptionJobManual :one
 SELECT
   id,

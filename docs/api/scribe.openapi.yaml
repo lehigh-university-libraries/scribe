@@ -5576,6 +5576,15 @@ components:
             - string
           title: processing_pages
           format: int64
+        transcribedPages:
+          type:
+            - integer
+            - string
+          title: transcribed_pages
+          format: int64
+          description: |-
+            Pages in the workspace whose canonical AnnotationPage has OCR annotations,
+             whether from a transcription job or an hOCR import.
       title: TranscriptionQueueSummary
       additionalProperties: false
     scribe.v1.UpdateContextRequest:

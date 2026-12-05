@@ -75,8 +75,9 @@ decoding the same document repeatedly.
 
 ## Manifest imports
 
-The library homepage shows items as cards, newest first, in pages of 50 with a
-Load more control. Each card shows a thumbnail of the first image, the
+The library homepage shows items as cards, newest first, loading the next page
+of 50 as the cards scroll into view. After a page fails to load, scrolling stops
+fetching and a retry button appears instead. Each card shows a thumbnail of the first image, the
 `metadata.title` when one was supplied (otherwise the item name), the item name
 (numeric names link to their Preserve node), source, page count, and creation
 time. Open editor is the primary action; the rest sit in a More menu. Thumbnails
@@ -85,6 +86,11 @@ other external images load from their source URL. The search bar above the cards
 covers all items in the current workspace, including names, external references,
 metadata values, and committed OCR text. Search results remain paginated, and
 corrections replace the searchable OCR text.
+Beside the ingest form, the Transcription card shows the workspace total of
+pages transcribed, meaning pages whose canonical AnnotationPage has OCR
+annotations from a job or an hOCR import. That count comes from canonical state,
+so it survives transcription job retention. Below it are queued and processing
+job counts.
 Integrations can supply `metadata.external_identifier` and `metadata.title`
 for a human-readable source identifier and original title, independently of
 the opaque `external_reference_id` used for callback correlation.

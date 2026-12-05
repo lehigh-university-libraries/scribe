@@ -140,6 +140,9 @@ message TranscriptionQueueSummary {
   int64 items_with_waiting_pages = 1;
   int64 waiting_pages = 2;
   int64 processing_pages = 3;
+  // Pages in the workspace whose canonical AnnotationPage has OCR annotations,
+  // whether from a transcription job or an hOCR import.
+  int64 transcribed_pages = 4;
 }
 
 // StreamTranscriptionJobRequest opens a server-sent-events stream for a job.

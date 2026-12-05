@@ -62,6 +62,12 @@ func TestClaimableQueueSnapshotUsesWorkerEligibilityAndDatabaseAge(t *testing.T)
 	if _, err := databasePool.ExecContext(ctx, `DELETE FROM transcription_jobs WHERE id = ?`, secondJobID); err != nil {
 		t.Fatal(err)
 	}
+	if transcribed, err := jobStore.WorkspaceTranscribedPages(ctx, workspaceID); err != nil || transcribed != 2 {
+		t.Fatalf("transcribed pages after deleting a terminal-age job = %d, %v; want both annotated pages", transcribed, err)
+	}
+	if transcribed, err := jobStore.WorkspaceTranscribedPages(ctx, 0); err != nil || transcribed != 0 {
+		t.Fatalf("other workspace transcribed pages = %d, %v", transcribed, err)
+	}
 	otherQueue, err := jobStore.WorkspaceQueueSummary(ctx, 0)
 	if err != nil || otherQueue.ItemsWithWaitingPages != 0 || otherQueue.WaitingPages != 0 || otherQueue.ProcessingPages != 0 {
 		t.Fatalf("other workspace queue = %+v, %v", otherQueue, err)

@@ -60,6 +60,22 @@ func (q *Queries) CountTerminalTranscriptionJobsForWorkspaceManual(ctx context.C
 	return count, err
 }
 
+const countWorkspaceTranscribedPages = `-- name: CountWorkspaceTranscribedPages :one
+SELECT COUNT(DISTINCT item_image_id) AS transcribed_pages
+FROM annotations
+WHERE workspace_id = ?
+`
+
+// A page is transcribed once its canonical AnnotationPage has at least one
+// annotation. The (workspace_id, item_image_id, id) primary key makes this an
+// index-only count.
+func (q *Queries) CountWorkspaceTranscribedPages(ctx context.Context, workspaceID uint64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWorkspaceTranscribedPages, workspaceID)
+	var transcribed_pages int64
+	err := row.Scan(&transcribed_pages)
+	return transcribed_pages, err
+}
+
 const createTranscriptionJobManual = `-- name: CreateTranscriptionJobManual :execresult
 INSERT INTO transcription_jobs (
   workspace_id,

@@ -160,10 +160,15 @@ func (h *Handler) ListTranscriptionJobs(
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "read transcription queue")
 		}
+		transcribedPages, err := h.transcriptionJobs.WorkspaceTranscribedPages(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "read transcribed page count")
+		}
 		response.Queue = &scribev1.TranscriptionQueueSummary{
 			ItemsWithWaitingPages: queue.ItemsWithWaitingPages,
 			WaitingPages:          queue.WaitingPages,
 			ProcessingPages:       queue.ProcessingPages,
+			TranscribedPages:      transcribedPages,
 		}
 	}
 	return response, nil

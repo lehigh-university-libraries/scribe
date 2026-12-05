@@ -112,6 +112,24 @@ function itemSummary(
   } as TestItemPage["items"][number];
 }
 
+// happy-dom never reports intersections; this records observed sentinels so a
+// test can simulate the library scrolling into view.
+const observedSentinels = new Map<Element, IntersectionObserverCallback>();
+class FakeIntersectionObserver {
+  constructor(private readonly callback: IntersectionObserverCallback) {}
+  observe(target: Element) { observedSentinels.set(target, this.callback); }
+  disconnect() { for (const [target, callback] of observedSentinels) if (callback === this.callback) observedSentinels.delete(target); }
+  unobserve(target: Element) { observedSentinels.delete(target); }
+  takeRecords() { return []; }
+}
+vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+
+function scrollLibraryToEnd(): void {
+  for (const [target, callback] of [...observedSentinels]) {
+    if (target.isConnected) callback([{ isIntersecting: true, target } as IntersectionObserverEntry], {} as IntersectionObserver);
+  }
+}
+
 async function setupShell(
   view: "library" | "contexts" | "settings" = "library",
   eventClose = vi.fn(),
@@ -132,7 +150,7 @@ async function setupShell(
   } as never);
   vi.mocked(listWorkspaces).mockResolvedValue([{ workspace, role: "admin" }] as never);
   vi.mocked(listItems).mockResolvedValue(itemPage);
-  vi.mocked(getTranscriptionQueue).mockResolvedValue({ itemsWithWaitingPages: 2n, waitingPages: 7n, processingPages: 1n } as never);
+  vi.mocked(getTranscriptionQueue).mockResolvedValue({ itemsWithWaitingPages: 2n, waitingPages: 7n, processingPages: 1n, transcribedPages: 1234n } as never);
   vi.mocked(listContexts).mockResolvedValue([]);
   vi.mocked(getModelCatalog).mockResolvedValue(catalog ?? {
     transcriptionProviders: [
@@ -168,12 +186,13 @@ describe("annotation upload actions", () => {
   it("shows the workspace transcription backlog", async () => {
     await setupShell();
     const queue = document.getElementById("transcription-queue");
+    expect(queue?.textContent).toMatch(/1,234\s*Pages transcribed/);
     expect(queue?.textContent).toMatch(/2\s*Items with waiting pages/);
     expect(queue?.textContent).toMatch(/7\s*Pages waiting for a worker/);
     expect(queue?.textContent).toMatch(/1\s*Pages processing/);
   });
 
-  it("loads the annotation library incrementally with the server continuation token", async () => {
+  it("loads the next library page when the cards scroll to the end", async () => {
     await setupShell("library", vi.fn(), undefined, {
       items: [itemSummary("item-new", "Newest")],
       nextPageToken: "next-page",
@@ -185,12 +204,37 @@ describe("annotation upload actions", () => {
 
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 50 }));
     expect(document.body.textContent).toContain("Newest");
-    document.getElementById("library-load-more")?.click();
+    expect(document.getElementById("library-load-more")).toBeNull();
+    expect(document.getElementById("library-scroll-sentinel")).toBeTruthy();
+    scrollLibraryToEnd();
 
     await waitFor(() => {
       expect(listItems).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 50, pageToken: "next-page" }));
       expect(document.body.textContent).toContain("Older");
-      expect(document.getElementById("library-load-more")).toBeNull();
+      expect(document.getElementById("library-scroll-sentinel")).toBeNull();
+    });
+    expect(listItems).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops scrolling loads after a failed page and offers a retry", async () => {
+    await setupShell("library", vi.fn(), undefined, {
+      items: [itemSummary("item-new", "Newest")],
+      nextPageToken: "next-page",
+    });
+    vi.mocked(listItems)
+      .mockRejectedValueOnce(new Error("database unavailable"))
+      .mockResolvedValueOnce({ items: [itemSummary("item-old", "Older", "manifest", "2026-05-12T00:00:00Z")], nextPageToken: "" });
+
+    scrollLibraryToEnd();
+    await waitFor(() => expect(document.getElementById("library-load-more")?.textContent).toBe("Retry loading items"));
+    expect(document.getElementById("library-scroll-sentinel")).toBeNull();
+    scrollLibraryToEnd();
+    expect(listItems).toHaveBeenCalledTimes(2);
+
+    document.getElementById("library-load-more")!.click();
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("Older");
+      expect(document.body.textContent).not.toContain("More items could not be loaded");
     });
   });
 
@@ -392,7 +436,7 @@ describe("annotation upload actions", () => {
     expect(untitled.querySelector("h3")?.textContent?.trim()).toBe("Name 1");
     expect(untitled.querySelector("img")).toBeNull();
     expect(untitled.textContent).toContain("No preview");
-    expect(document.getElementById("library-load-more")).toBeTruthy();
+    expect(document.getElementById("library-scroll-sentinel")).toBeTruthy();
   });
 
   it("searches the complete library through the server", async () => {
@@ -458,7 +502,7 @@ describe("annotation upload actions", () => {
         nextPageToken: "",
       });
 
-    document.getElementById("library-load-more")?.click();
+    scrollLibraryToEnd();
     const workspaceSelect = document.getElementById("shell-workspace-select") as HTMLSelectElement;
     const otherWorkspace = document.createElement("option");
     otherWorkspace.textContent = "Other workspace";

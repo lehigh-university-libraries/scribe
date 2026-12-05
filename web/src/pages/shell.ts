@@ -22,6 +22,7 @@ type ShellPanel = Exclude<ShellView, "library"> | null;
 type LibraryTab = "url" | "single" | "multi" | "manifest";
 const libraryTabLabels: Record<LibraryTab, string> = { url: "Image URL", single: "Upload image", multi: "Upload batch", manifest: "IIIF manifest" };
 const itemPageSize = 50;
+const loadMoreErrorPrefix = "More items could not be loaded:";
 interface ShellState {
   auth: GetAuthMeResponse | null;
   authError: string;
@@ -95,6 +96,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   let workspaceEventRefreshPending = false;
   let disposed = false;
   let queueGeneration = 0;
+  // Watches the sentinel below the item cards; replaced on every library render.
+  let itemScrollObserver: IntersectionObserver | undefined;
 
   async function refreshQueue(): Promise<void> {
     const generation = ++queueGeneration;
@@ -110,14 +113,16 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     if (!target) return;
     const queue = state.queue;
     setHTML(target, queue ? html`
-      <h2 class="text-lg font-semibold">Transcription queue</h2>
-      <div class="mt-3 grid grid-cols-3 gap-3">
+      <h2 class="text-lg font-semibold">Transcription</h2>
+      <div class="mt-3 rounded-md bg-muted px-4 py-3"><p class="text-3xl font-semibold">${queue.transcribedPages.toLocaleString()}</p><p class="text-sm text-muted-foreground">Pages transcribed</p></div>
+      <h3 class="mt-4 text-sm font-medium">Queue</h3>
+      <div class="mt-2 grid grid-cols-3 gap-3">
         <div><p class="text-2xl font-semibold">${queue.itemsWithWaitingPages.toString()}</p><p class="text-xs text-muted-foreground">Items with waiting pages</p></div>
         <div><p class="text-2xl font-semibold">${queue.waitingPages.toString()}</p><p class="text-xs text-muted-foreground">Pages waiting for a worker</p></div>
         <div><p class="text-2xl font-semibold">${queue.processingPages.toString()}</p><p class="text-xs text-muted-foreground">Pages processing</p></div>
       </div>
-      <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included.</p>
-    ` : html`<h2 class="text-lg font-semibold">Transcription queue</h2><p class="mt-2 text-sm text-muted-foreground">Queue status unavailable.</p>`);
+      <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included. Pages transcribed counts pages with OCR text, including hOCR imports.</p>
+    ` : html`<h2 class="text-lg font-semibold">Transcription</h2><p class="mt-2 text-sm text-muted-foreground">Transcription status unavailable.</p>`);
   }
 
   setHTML(app, html`
@@ -438,10 +443,10 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       const existing = new Set(state.items.map((item) => item.id));
       state.items.push(...page.items.filter((item) => !existing.has(item.id)));
       state.itemsNextPageToken = page.nextPageToken;
-      if (state.dataError.startsWith("More annotations could not be loaded:")) state.dataError = "";
+      if (state.dataError.startsWith(loadMoreErrorPrefix)) state.dataError = "";
     } catch (error) {
       if (pageGeneration === itemListGeneration && workspaceID === state.currentWorkspaceId) {
-        state.dataError = `More annotations could not be loaded: ${String(error)}`;
+        state.dataError = `${loadMoreErrorPrefix} ${String(error)}`;
       }
     } finally {
       if (pageGeneration === itemListGeneration && workspaceID === state.currentWorkspaceId) {
@@ -506,11 +511,11 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
         ${authenticated ? html`
           <div class="flex items-center gap-2">
             <label class="sr-only" for="shell-workspace-select">Workspace</label>
-            <select id="shell-workspace-select" aria-label="Select workspace" class="${input} w-auto max-w-64">${state.workspaces.map((entry) => {
+            <select id="shell-workspace-select" aria-label="Select workspace" class="${input} w-56">${state.workspaces.map((entry) => {
               const id = uint64ToString(entry.workspace?.id ?? 0n);
               return html`<option value="${id}"${id === state.currentWorkspaceId ? " selected" : ""}>${entry.workspace?.name || "Workspace"}</option>`;
             })}</select>
-            <button id="shell-create-workspace" class="${buttons}" type="button">New workspace</button>
+            <button id="shell-create-workspace" class="${buttons} min-w-40 shrink-0 justify-center whitespace-nowrap" type="button">New workspace</button>
           </div>
         ` : ""}
         <button id="shell-contexts-button" class="${buttons} ml-auto" type="button">Contexts</button>
@@ -558,7 +563,20 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     `;
   }
 
+  // Infinite scroll: a sentinel loads the next page as it nears the viewport.
+  // After a failed page, or without IntersectionObserver, a button stays as the
+  // explicit retry so a persistent error cannot loop requests.
+  function renderLoadMoreTrigger(): TrustedHTML {
+    const failed = state.dataError.startsWith(loadMoreErrorPrefix);
+    if (failed || !("IntersectionObserver" in window)) {
+      return html`<div class="mt-6 flex justify-center"><button id="library-load-more" class="${buttons}" type="button"${state.itemsLoadingMore ? " disabled" : ""}>${state.itemsLoadingMore ? "Loading…" : failed ? "Retry loading items" : "Load more"}</button></div>`;
+    }
+    return html`<div id="library-scroll-sentinel" class="mt-6 flex justify-center text-sm text-muted-foreground" aria-live="polite">${state.itemsLoadingMore ? "Loading more items…" : ""}</div>`;
+  }
+
   function renderLibrary() {
+    itemScrollObserver?.disconnect();
+    itemScrollObserver = undefined;
     if (!state.auth?.authenticated) {
       setHTML(content, html`<section class="mx-auto max-w-2xl py-16 text-center"><h2 class="text-4xl font-semibold">Create annotations with your workspace</h2>${state.authError ? html`<p class="mt-4 text-sm text-muted-foreground">${state.authError}</p>` : ""}<a href="${loginHref(state.auth)}" class="${primary} mt-8">Sign in with Google</a></section>`);
       return;
@@ -586,19 +604,19 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
             <form id="library-form-multi" class="${state.activeLibraryTab === "multi" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-multi-files" aria-label="Upload multiple images" type="file" multiple class="${input}" /><div class="flex gap-2"><button class="${primary}" type="submit">Upload or resume batch</button><button id="library-multi-cancel" class="${buttons}" type="button">Cancel</button></div><p id="library-multi-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
             <form id="library-form-manifest" class="${state.activeLibraryTab === "manifest" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-manifest-url" aria-label="IIIF manifest URL" type="url" required class="${input}" placeholder="https://example.org/manifest.json" /><label class="text-sm"><input type="radio" name="library-manifest-mode" value="import" checked /> Edit imported hOCR directly</label><label class="text-sm"><input type="radio" name="library-manifest-mode" value="reprocess" /> Reprocess imported pages</label><button class="${primary} justify-self-start" type="submit">Ingest manifest</button><p id="library-manifest-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
           </section>
-          <section id="transcription-queue" class="${card}" aria-label="Transcription queue"></section>
+          <section id="transcription-queue" class="${card}" aria-label="Transcription"></section>
         </div>
         <section class="mt-10" aria-labelledby="library-items-heading">
           <div class="flex flex-wrap items-center gap-3">
-            <h2 id="library-items-heading" class="mr-auto text-2xl font-semibold">${state.itemsQuery ? "Search results" : "Items"}</h2>
+            <h2 id="library-items-heading" class="text-2xl font-semibold">${state.itemsQuery ? "Search results" : "Items"}</h2>
             <label class="sr-only" for="library-search">Search items</label>
-            <input id="library-search" type="search" value="${state.search}" placeholder="Search identifiers, titles, OCR text" class="${input} sm:w-80" />
+            <input id="library-search" type="search" value="${state.search}" placeholder="Search identifiers, titles, OCR text" class="${input} sm:ml-auto sm:w-auto sm:min-w-80 sm:max-w-2xl sm:flex-1" />
             <button id="library-refresh" class="${buttons}" type="button">Refresh</button>
           </div>
           ${items.length === 0
             ? html`<div class="${card} mt-5 text-sm text-muted-foreground">${state.itemsQuery ? "No items match this search." : "No items yet."}</div>`
             : html`<div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">${items.map(renderItemCard)}</div>`}
-          ${state.itemsNextPageToken ? html`<div class="mt-6 flex justify-center"><button id="library-load-more" class="${buttons}" type="button"${state.itemsLoadingMore ? " disabled" : ""}>${state.itemsLoadingMore ? "Loading…" : "Load more"}</button></div>` : ""}
+          ${state.itemsNextPageToken ? renderLoadMoreTrigger() : ""}
         </section>
       </div>
     `);
@@ -623,6 +641,13 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       renderAll();
     });
     document.getElementById("library-load-more")?.addEventListener("click", () => void loadMoreItems());
+    const sentinel = document.getElementById("library-scroll-sentinel");
+    if (sentinel) {
+      itemScrollObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreItems();
+      }, { rootMargin: "600px 0px" });
+      itemScrollObserver.observe(sentinel);
+    }
     document.getElementById("library-search")?.addEventListener("input", (event) => {
       state.search = (event.target as HTMLInputElement).value;
       if (itemSearchTimer !== undefined) window.clearTimeout(itemSearchTimer);
@@ -1229,6 +1254,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     closeAPIKeyDialog({ restoreFocus: false });
     if (itemSearchTimer !== undefined) window.clearTimeout(itemSearchTimer);
     if (queueTimer !== undefined) window.clearInterval(queueTimer);
+    itemScrollObserver?.disconnect();
     itemListAbortController?.abort();
     activeSingleUpload?.abort();
     activeMultiUpload?.abort();

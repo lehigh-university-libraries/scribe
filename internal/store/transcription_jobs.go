@@ -280,6 +280,12 @@ func (s *TranscriptionJobStore) WorkspaceQueueSummary(ctx context.Context, works
 	return s.q.GetWorkspaceTranscriptionQueueSummary(ctx, workspaceID)
 }
 
+// WorkspaceTranscribedPages counts pages whose canonical AnnotationPage has
+// OCR annotations. It survives job retention cleanup, unlike job counts.
+func (s *TranscriptionJobStore) WorkspaceTranscribedPages(ctx context.Context, workspaceID uint64) (int64, error) {
+	return s.q.CountWorkspaceTranscribedPages(ctx, workspaceID)
+}
+
 func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, processingContext Context) (uint64, error) {
 	if s == nil || s.pool == nil || itemImageID == 0 {
 		return 0, fmt.Errorf("create transcription job: store and item image are required")
