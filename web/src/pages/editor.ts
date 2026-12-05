@@ -1756,20 +1756,31 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   }
 
   function renderReprocessContexts(
-    contexts: Array<{ id: bigint; name: string; isDefault: boolean; segmentationModel?: string }>,
+    contexts: Array<{ id: bigint; name: string; isDefault: boolean; segmentationModel?: string; documentType?: string; userId?: bigint }>,
     currentContextID: string,
   ): void {
     const current = contexts.find((ctx) => ctx.id.toString() === currentContextID);
-    const label = (ctx: typeof contexts[number]): string => {
+    const groupNames: Record<string, string> = { letter: "Letters", manuscript: "Medieval manuscripts", newspaper: "Newspapers" };
+    const group = (ctx: typeof contexts[number]): string =>
+      ctx.userId === 0n ? groupNames[ctx.documentType ?? ""] ?? "Other contexts" : "Other contexts";
+    const label = (ctx: typeof contexts[number], includeGroup = false): string => {
       const segmentor = ctx.segmentationModel === "newspapers" || ctx.segmentationModel === "layout+kraken"
-        ? "Layout + Kraken" : ctx.segmentationModel === "kraken" ? "Kraken" : ctx.segmentationModel;
-      return `${ctx.name || `Context ${ctx.id}`}${segmentor ? ` [${segmentor}]` : ""}`;
+        ? "Page regions, then Kraken lines" : ctx.segmentationModel === "kraken" ? "Kraken lines" : ctx.segmentationModel;
+      const groupName = group(ctx);
+      let name = ctx.name || `Context ${ctx.id}`;
+      if (groupName !== "Other contexts" && name.startsWith(`${groupName} + `)) {
+        name = name.slice(groupName.length + 3).replace(/^(Layout \+ Kraken|Kraken) \+ /, "");
+        if (includeGroup) name = `${groupName}: ${name}`;
+      }
+      return `${name}${segmentor ? ` — ${segmentor}` : ""}`;
     };
+    const groups = ["Letters", "Medieval manuscripts", "Newspapers", "Other contexts"];
     setHTML(
       reprocessContextSelect,
-      html`<option value="0">${current ? `Current: ${label(current)}` : "Current context"}</option>${contexts
-        .filter((ctx) => ctx.id !== 0n && ctx.id.toString() !== currentContextID)
-        .map((ctx) => html`<option value="${ctx.id.toString()}">${label(ctx)}${ctx.isDefault ? " (default)" : ""}</option>`)}`,
+      html`<option value="0">${current ? `Current: ${label(current, true)}` : "Current context"}</option>${groups.map((groupName) => {
+        const options = contexts.filter((ctx) => ctx.id !== 0n && ctx.id.toString() !== currentContextID && group(ctx) === groupName);
+        return options.length ? html`<optgroup label="${groupName}">${options.map((ctx) => html`<option value="${ctx.id.toString()}">${label(ctx)}${ctx.isDefault ? " (default)" : ""}</option>`)}</optgroup>` : "";
+      })}`,
     );
     reprocessContextSelect.value = "0";
     selectedReprocessContextID = "0";

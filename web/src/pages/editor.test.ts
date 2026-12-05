@@ -3141,12 +3141,30 @@ describe("renderEditor reprocessing contexts and edit metrics", () => {
     const select = document.getElementById("reprocess-context") as HTMLSelectElement;
     await vi.waitFor(() => expect(select.disabled).toBe(false));
     expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
-      ["0", "Current: Kraken manuscripts [Kraken]"],
+      ["0", "Current: Kraken manuscripts — Kraken lines"],
       ["34", "Tesseract print (default)"],
       ["35", "Context 35"],
     ]);
     expect(select.value).toBe("0");
     expect(document.getElementById("reprocess-nav")?.textContent).toBe("Reprocess page");
+  });
+
+  it("groups built-in contexts and describes their segmentation once", async () => {
+    mocks.listContexts.mockResolvedValue([
+      { id: 33n, userId: 0n, name: "Letters + GLM-OCR", documentType: "letter", segmentationModel: "kraken", isDefault: true },
+      { id: 34n, userId: 0n, name: "Letters + Layout + Kraken + Gemini Pro", documentType: "letter", segmentationModel: "layout+kraken", isDefault: false },
+      { id: 35n, userId: 0n, name: "Medieval manuscripts + Chandra", documentType: "manuscript", segmentationModel: "kraken", isDefault: false },
+    ]);
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    await renderEditor(app);
+    const select = document.getElementById("reprocess-context") as HTMLSelectElement;
+    await vi.waitFor(() => expect(select.disabled).toBe(false));
+    expect(select.options[0]?.textContent).toBe("Current: Letters: GLM-OCR — Kraken lines");
+    expect(Array.from(select.querySelectorAll("optgroup")).map((group) => [group.label, group.textContent])).toEqual([
+      ["Letters", "Gemini Pro — Page regions, then Kraken lines"],
+      ["Medieval manuscripts", "Chandra — Kraken lines"],
+    ]);
   });
 
   it("reprocesses the whole page with the context chosen in the header and adopts it", async () => {
