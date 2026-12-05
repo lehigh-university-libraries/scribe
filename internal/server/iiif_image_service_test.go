@@ -106,3 +106,22 @@ func TestIIIFServiceInferenceUsesOnlyAnUnsignedImageRequestPath(t *testing.T) {
 		})
 	}
 }
+
+func TestThumbnailURLRequestsBoundedIIIFRendering(t *testing.T) {
+	t.Parallel()
+	localName := strings.Repeat("a", 64) + "-12345678-1234-4123-8123-123456789abc.png"
+	localSource := "https://api.internal.example/static/uploads/" + localName
+	tests := []struct {
+		name, imageURL, imageBase, want string
+	}{
+		{"scribe upload", "/static/uploads/" + localName, "https://images.example/iiif/3", "https://images.example/iiif/3/" + url.PathEscape(localSource) + "/full/400,/0/default.jpg"},
+		{"upload without image base", "/static/uploads/" + localName, "", "/static/uploads/" + localName},
+		{"external iiif image", "https://external.example/iiif/2/page/full/full/0/default.jpg", "https://images.example/iiif/3", "https://external.example/iiif/2/page/full/400,/0/default.jpg"},
+		{"plain external image", "https://external.example/page.jpg", "https://images.example/iiif/3", "https://external.example/page.jpg"},
+	}
+	for _, tt := range tests {
+		if got := thumbnailURL(tt.imageURL, "https://api.internal.example", tt.imageBase); got != tt.want {
+			t.Errorf("%s: thumbnailURL() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

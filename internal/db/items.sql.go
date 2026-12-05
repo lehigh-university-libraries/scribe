@@ -439,6 +439,7 @@ const listItemSummariesPageManual = `-- name: ListItemSummariesPageManual :many
 SELECT
   items.id,
   items.name,
+  CAST(CASE WHEN JSON_TYPE(JSON_EXTRACT(items.metadata, '$.title')) = 'STRING' THEN JSON_UNQUOTE(JSON_EXTRACT(items.metadata, '$.title')) ELSE '' END AS CHAR(512)) AS title,
   items.source_type,
   items.external_reference_id,
   items.created_at,
@@ -482,6 +483,7 @@ type ListItemSummariesPageManualParams struct {
 type ListItemSummariesPageManualRow struct {
 	ID                  string          `json:"id"`
 	Name                string          `json:"name"`
+	Title               interface{}     `json:"title"`
 	SourceType          ItemsSourceType `json:"source_type"`
 	ExternalReferenceID string          `json:"external_reference_id"`
 	CreatedAt           time.Time       `json:"created_at"`
@@ -513,6 +515,7 @@ func (q *Queries) ListItemSummariesPageManual(ctx context.Context, arg ListItemS
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Title,
 			&i.SourceType,
 			&i.ExternalReferenceID,
 			&i.CreatedAt,

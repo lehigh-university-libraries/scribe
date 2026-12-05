@@ -20,6 +20,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/lehigh-university-libraries/htr/pkg/segeval"
+	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/db"
 	ocrhandlers "github.com/lehigh-university-libraries/scribe/internal/handlers"
 	"github.com/lehigh-university-libraries/scribe/internal/hocr"
@@ -100,8 +101,11 @@ func (h *Handler) ListItems(ctx context.Context, req *scribev1.ListItemsRequest)
 		Items:         make([]*scribev1.ItemSummary, 0, len(page.Items)),
 		NextPageToken: nextPageToken,
 	}
+	// An unusable IIIF base only degrades thumbnails to the source image URL.
+	imageBase, _ := publicIIIFImageBaseURL(config.Get().Config.PublicBaseURL, config.Get().Config.IIIF.Base)
+	sourceBase := h.internalAnnotationBaseURL()
 	for _, it := range page.Items {
-		resp.Items = append(resp.Items, storeItemSummaryToProto(it))
+		resp.Items = append(resp.Items, storeItemSummaryToProto(it, sourceBase, imageBase))
 	}
 	return resp, nil
 }
@@ -1296,10 +1300,11 @@ func fetchHOCRContent(ctx context.Context, hocrURL string, maxBytes int64, aggre
 
 // --- proto conversion helpers ---
 
-func storeItemSummaryToProto(item store.ItemSummary) *scribev1.ItemSummary {
+func storeItemSummaryToProto(item store.ItemSummary, sourceBase, iiifBase string) *scribev1.ItemSummary {
 	summary := &scribev1.ItemSummary{
 		Id:                  item.ID,
 		Name:                item.Name,
+		Title:               item.Title,
 		SourceType:          item.SourceType,
 		ImageCount:          item.ImageCount,
 		CreatedAt:           item.CreatedAt.UTC().Format(time.RFC3339),
@@ -1308,6 +1313,7 @@ func storeItemSummaryToProto(item store.ItemSummary) *scribev1.ItemSummary {
 	}
 	if item.PreviewImage != nil {
 		summary.PreviewImage = storeItemImageToProto(*item.PreviewImage)
+		summary.ThumbnailUrl = thumbnailURL(item.PreviewImage.ImageURL, sourceBase, iiifBase)
 	}
 	return summary
 }

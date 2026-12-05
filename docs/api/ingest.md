@@ -75,11 +75,16 @@ decoding the same document repeatedly.
 
 ## Manifest imports
 
-The library homepage shows the ten newest items in a table with their metadata and actions. Numeric item names link to their Preserve node. Its search covers all items
-in the current workspace, including names, external references, metadata
-values, and committed OCR text. Sidebar names reveal their actions on hover or
-click; keyboard users can open each disclosure with Enter or Space. Search
-results remain paginated, and corrections replace the searchable OCR text.
+The library homepage shows items as cards, newest first, in pages of 50 with a
+Load more control. Each card shows a thumbnail of the first image, the
+`metadata.title` when one was supplied (otherwise the item name), the item name
+(numeric names link to their Preserve node), source, page count, and creation
+time. Open editor is the primary action; the rest sit in a More menu. Thumbnails
+are IIIF Image API requests 400 pixels wide when the image has a IIIF service;
+other external images load from their source URL. The search bar above the cards
+covers all items in the current workspace, including names, external references,
+metadata values, and committed OCR text. Search results remain paginated, and
+corrections replace the searchable OCR text.
 Integrations can supply `metadata.external_identifier` and `metadata.title`
 for a human-readable source identifier and original title, independently of
 the opaque `external_reference_id` used for callback correlation.

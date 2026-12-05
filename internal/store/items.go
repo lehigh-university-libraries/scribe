@@ -71,6 +71,7 @@ type ItemImage struct {
 type ItemSummary struct {
 	ID                  string
 	Name                string
+	Title               string
 	SourceType          string
 	ExternalReferenceID string
 	ImageCount          uint64
@@ -254,6 +255,7 @@ func (s *ItemStore) ListPage(ctx context.Context, workspaceID uint64, pageSize u
 		summary := ItemSummary{
 			ID:                  row.ID,
 			Name:                row.Name,
+			Title:               row.Title,
 			SourceType:          string(row.SourceType),
 			ExternalReferenceID: row.ExternalReferenceID,
 			CreatedAt:           row.CreatedAt,

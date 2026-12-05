@@ -55,6 +55,11 @@ message ItemSummary {
   string created_at = 6;
   string updated_at = 7;
   string external_reference_id = 8;
+  // Original title from metadata.title, when an integration supplied one.
+  string title = 9;
+  // Small browser-loadable image for the first page: a IIIF Image API request
+  // bounded to 400px when the image has a service, otherwise the image URL.
+  string thumbnail_url = 10;
 }
 
 // --- requests / responses ---

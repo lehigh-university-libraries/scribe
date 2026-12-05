@@ -152,6 +152,9 @@ func TestItemSearchMatchesMetadataAndCanonicalOCR(t *testing.T) {
 		if err != nil || len(page.Items) != 1 || page.Items[0].ID != itemID || page.Items[0].PreviewImage == nil || page.NextCursor != nil {
 			t.Fatalf("search %q = %+v/%v, want only %s with its preview", query, page, err, itemID)
 		}
+		if page.Items[0].Title != "Historia of Nicholas" {
+			t.Fatalf("search %q title = %q, want metadata.title", query, page.Items[0].Title)
+		}
 	}
 	page := canonicalTestPage(t, workspaceID, imageID, "https://source.example/canvas/search", "Corrected transcription")
 	if _, err := annotations.SavePage(ctx, page, 1); err != nil {

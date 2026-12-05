@@ -3969,6 +3969,16 @@ components:
         externalReferenceId:
           type: string
           title: external_reference_id
+        title:
+          type: string
+          title: title
+          description: Original title from metadata.title, when an integration supplied one.
+        thumbnailUrl:
+          type: string
+          title: thumbnail_url
+          description: |-
+            Small browser-loadable image for the first page: a IIIF Image API request
+             bounded to 400px when the image has a service, otherwise the image URL.
       title: ItemSummary
       additionalProperties: false
       description: |-

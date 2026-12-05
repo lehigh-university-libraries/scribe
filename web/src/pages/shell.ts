@@ -9,17 +9,18 @@ import { getTranscriptionQueue } from "../api/transcription";
 import { addWorkspaceMember, createWorkspace, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspace, updateWorkspaceMember } from "../api/workspaces";
 import { applyWorkspaceToLocation, getCurrentWorkspaceId, setCurrentWorkspaceId, syncWorkspaceSelectionFromLocation, workspaceAwarePath } from "../lib/workspace";
 import { mapConcurrent } from "../lib/async";
-import { html, setHTML, uint64ToString } from "../lib/util";
+import { html, setHTML, uint64ToString, type TrustedHTML } from "../lib/util";
 import type { AnnotationExportFormat } from "../proto/scribe/v1/annotation_pb";
 import { ContextSchema, type Context, type GetModelCatalogResponse } from "../proto/scribe/v1/context_pb";
 import { UploadBatchFileStatus, type ItemSummary } from "../proto/scribe/v1/item_pb";
 import type { TranscriptionQueueSummary } from "../proto/scribe/v1/transcription_pb";
 import type { WorkspaceAccess, WorkspaceMember } from "../proto/scribe/v1/workspace_pb";
-import { avatar, buttons, canAdminWorkspace, canWriteWorkspace, card, contextOptions, currentWorkspace, currentWorkspaceRole, formatDateTime, input, itemExportFormats, loginHref, primary, renderAPIKeys, renderItemActions, renderProviderSecrets, workspaceIdString, type ItemExportActionState } from "./shell_helpers";
+import { avatar, buttons, canAdminWorkspace, canWriteWorkspace, card, contextOptions, currentWorkspace, currentWorkspaceRole, editorHrefForItem, formatDateTime, input, itemExportFormats, loginHref, primary, renderAPIKeys, renderItemActions, renderProviderSecrets, workspaceIdString, type ItemExportActionState } from "./shell_helpers";
 
 type ShellView = "library" | "contexts" | "settings";
 type ShellPanel = Exclude<ShellView, "library"> | null;
 type LibraryTab = "url" | "single" | "multi" | "manifest";
+const libraryTabLabels: Record<LibraryTab, string> = { url: "Image URL", single: "Upload image", multi: "Upload batch", manifest: "IIIF manifest" };
 const itemPageSize = 50;
 interface ShellState {
   auth: GetAuthMeResponse | null;
@@ -110,10 +111,10 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     const queue = state.queue;
     setHTML(target, queue ? html`
       <h2 class="text-lg font-semibold">Transcription queue</h2>
-      <div class="mt-3 grid gap-4 sm:grid-cols-3">
-        <div><p class="text-2xl font-semibold">${queue.itemsWithWaitingPages.toString()}</p><p class="text-sm text-muted-foreground">Items with waiting pages</p></div>
-        <div><p class="text-2xl font-semibold">${queue.waitingPages.toString()}</p><p class="text-sm text-muted-foreground">Pages waiting for a worker</p></div>
-        <div><p class="text-2xl font-semibold">${queue.processingPages.toString()}</p><p class="text-sm text-muted-foreground">Pages processing</p></div>
+      <div class="mt-3 grid grid-cols-3 gap-3">
+        <div><p class="text-2xl font-semibold">${queue.itemsWithWaitingPages.toString()}</p><p class="text-xs text-muted-foreground">Items with waiting pages</p></div>
+        <div><p class="text-2xl font-semibold">${queue.waitingPages.toString()}</p><p class="text-xs text-muted-foreground">Pages waiting for a worker</p></div>
+        <div><p class="text-2xl font-semibold">${queue.processingPages.toString()}</p><p class="text-xs text-muted-foreground">Pages processing</p></div>
       </div>
       <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included.</p>
     ` : html`<h2 class="text-lg font-semibold">Transcription queue</h2><p class="mt-2 text-sm text-muted-foreground">Queue status unavailable.</p>`);
@@ -121,13 +122,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
 
   setHTML(app, html`
     <div class="min-h-screen text-foreground">
-      <div class="mx-auto flex min-h-screen w-full flex-col md:flex-row">
-        <aside id="shell-sidebar" class="w-full border-b border-border bg-muted/40 px-3 py-4 md:sticky md:top-0 md:h-screen md:w-[280px] md:flex-none md:overflow-y-auto md:border-b-0 md:border-r"></aside>
-        <main class="min-w-0 flex-1 bg-background">
-          <div id="shell-topbar" class="border-b border-border px-6 py-4"></div>
-          <div id="shell-content" class="px-6 py-6"></div>
-        </main>
-      </div>
+      <header id="shell-topbar" class="sticky top-0 z-20 border-b border-border bg-background/95 px-6 py-3 backdrop-blur"></header>
+      <main id="shell-content" class="bg-background px-6 py-8"></main>
       <div id="shell-account-fab" class="fixed bottom-4 right-4 z-30"></div>
       <div id="shell-drawer-backdrop" class="fixed inset-0 z-40 hidden bg-foreground/20"></div>
       <aside id="shell-drawer" aria-hidden="true" aria-modal="true" role="dialog" class="fixed bottom-0 right-0 top-0 z-50 w-full max-w-[680px] translate-x-full overflow-y-auto border-l border-border bg-background px-6 py-5 shadow-lg transition-transform motion-reduce:transition-none"></aside>
@@ -169,9 +165,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     </div>
   `);
 
-  const sidebar = document.getElementById("shell-sidebar") as HTMLDivElement;
-  const topbar = document.getElementById("shell-topbar") as HTMLDivElement;
-  const content = document.getElementById("shell-content") as HTMLDivElement;
+  const topbar = document.getElementById("shell-topbar") as HTMLElement;
+  const content = document.getElementById("shell-content") as HTMLElement;
   const drawer = document.getElementById("shell-drawer") as HTMLDivElement;
   const backdrop = document.getElementById("shell-drawer-backdrop") as HTMLDivElement;
   const accountFab = document.getElementById("shell-account-fab") as HTMLDivElement;
@@ -192,7 +187,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     const apiKeyOpen = !apiKeyDialog.classList.contains("hidden");
     const uploadOpen = !uploadDialog.classList.contains("hidden");
     const drawerOpen = state.panel !== null;
-    for (const element of [sidebar, topbar, content, accountFab]) {
+    for (const element of [topbar, content, accountFab]) {
       element.inert = uploadOpen || modalOpen || apiKeyOpen || drawerOpen;
     }
     drawer.inert = uploadOpen || modalOpen || apiKeyOpen;
@@ -504,45 +499,31 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   }
 
   function renderTopbar() {
+    const authenticated = Boolean(state.auth?.authenticated);
     setHTML(topbar, html`
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div><p class="text-sm text-muted-foreground">${currentWorkspace(state)?.name || "Workspace"}</p><h1 class="mt-1 text-3xl font-semibold">${state.auth?.authenticated ? "Create new annotation" : "Welcome to Scribe"}</h1></div>
-        <button id="shell-contexts-button" class="${buttons}" type="button">Contexts</button>
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3">
+        <a href="${workspaceAwarePath("/")}" class="text-xl font-semibold tracking-tight">Scribe</a>
+        ${authenticated ? html`
+          <div class="flex items-center gap-2">
+            <label class="sr-only" for="shell-workspace-select">Workspace</label>
+            <select id="shell-workspace-select" aria-label="Select workspace" class="${input} w-auto max-w-64">${state.workspaces.map((entry) => {
+              const id = uint64ToString(entry.workspace?.id ?? 0n);
+              return html`<option value="${id}"${id === state.currentWorkspaceId ? " selected" : ""}>${entry.workspace?.name || "Workspace"}</option>`;
+            })}</select>
+            <button id="shell-create-workspace" class="${buttons}" type="button">New workspace</button>
+          </div>
+        ` : ""}
+        <button id="shell-contexts-button" class="${buttons} ml-auto" type="button">Contexts</button>
       </div>
     `);
     document.getElementById("shell-contexts-button")?.addEventListener("click", () => void openPanel("contexts"));
-  }
-
-  function renderSidebar() {
-    const items = state.items;
-    const previousSearch = document.getElementById("sidebar-search") as HTMLInputElement | null;
-    const restoreSearchFocus = previousSearch !== null && document.activeElement === previousSearch;
-    const searchSelection = restoreSearchFocus ? {
-      direction: previousSearch.selectionDirection,
-      end: previousSearch.selectionEnd,
-      start: previousSearch.selectionStart,
-    } : null;
-    setHTML(sidebar, state.auth?.authenticated ? html`
-      <label class="text-xs uppercase text-muted-foreground" for="sidebar-workspace-select">Workspace</label>
-      <select id="sidebar-workspace-select" aria-label="Select workspace" class="${input} mt-2">${state.workspaces.map((entry) => {
-        const id = uint64ToString(entry.workspace?.id ?? 0n);
-        return html`<option value="${id}"${id === state.currentWorkspaceId ? " selected" : ""}>${entry.workspace?.name || "Workspace"}</option>`;
-      })}</select>
-      <button id="sidebar-create-workspace" class="${buttons} mt-3 w-full justify-center" type="button">New workspace</button>
-      <button id="sidebar-new-annotation" class="${primary} mt-4 w-full justify-center" type="button">New annotation</button>
-      <label class="sr-only" for="sidebar-search">Search annotations</label>
-      <input id="sidebar-search" aria-label="Search annotations" type="search" value="${state.search}" placeholder="Search identifiers, titles, OCR text" class="${input} mt-4" />
-      <div class="mt-5 grid gap-1">${items.map((item) => html`<details data-item-menu class="rounded-md border px-3 py-2"><summary class="cursor-pointer truncate text-sm font-semibold" title="${item.name || item.id}">${item.name || item.id}</summary>${renderItemActions(item, state.itemExports.get(item.id))}</details>`)}</div>
-      ${state.itemsNextPageToken ? html`<button id="sidebar-load-more" class="${buttons} mt-3 w-full justify-center" type="button"${state.itemsLoadingMore ? " disabled" : ""}>${state.itemsLoadingMore ? "Loading…" : "Load more"}</button>` : ""}
-    ` : html`<h2 class="text-2xl font-semibold">Scribe</h2><p class="mt-3 text-sm text-muted-foreground">${state.authError || "Sign in to manage workspaces."}</p><a href="${loginHref(state.auth)}" class="${primary} mt-4">Sign in with Google</a>`);
-
-    document.getElementById("sidebar-workspace-select")?.addEventListener("change", async (event) => {
+    document.getElementById("shell-workspace-select")?.addEventListener("change", async (event) => {
       selectCurrentWorkspace((event.target as HTMLSelectElement).value);
       await refreshWorkspaceScopedData();
       if (state.panel) await ensurePanelData(state.panel);
       renderAll();
     });
-    document.getElementById("sidebar-create-workspace")?.addEventListener("click", async () => {
+    document.getElementById("shell-create-workspace")?.addEventListener("click", async () => {
       const name = window.prompt("New workspace name")?.trim();
       if (!name) return;
       const created = await createWorkspace(name);
@@ -551,68 +532,85 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       await refreshWorkspaceScopedData();
       renderAll();
     });
-    document.getElementById("sidebar-new-annotation")?.addEventListener("click", () => {
-      state.panel = null;
-      state.activeLibraryTab = "url";
-      renderAll();
-    });
-    const nextSearch = document.getElementById("sidebar-search") as HTMLInputElement | null;
-    nextSearch?.addEventListener("input", (event) => {
-      state.search = (event.target as HTMLInputElement).value;
-      if (itemSearchTimer !== undefined) window.clearTimeout(itemSearchTimer);
-      itemSearchTimer = window.setTimeout(() => {
-        itemSearchTimer = undefined;
-        void (async () => {
-          await refreshWorkspaceScopedData();
-          renderAll();
-        })();
-      }, 250);
-    });
-    if (restoreSearchFocus && nextSearch) {
-      nextSearch.focus({ preventScroll: true });
-      if (searchSelection && searchSelection.start !== null && searchSelection.end !== null) {
-        nextSearch.setSelectionRange(searchSelection.start, searchSelection.end, searchSelection.direction ?? undefined);
-      }
-    }
-    document.getElementById("sidebar-load-more")?.addEventListener("click", () => void loadMoreItems());
-    sidebar.querySelectorAll<HTMLDetailsElement>("[data-item-menu]").forEach((menu) => {
-      let pinned = false;
-      menu.addEventListener("mouseenter", () => { menu.open = true; });
-      menu.addEventListener("mouseleave", () => {
-        if (!pinned && !menu.contains(document.activeElement)) menu.open = false;
-      });
-      menu.querySelector("summary")?.addEventListener("click", (event) => {
-        event.preventDefault();
-        pinned = !pinned;
-        menu.open = pinned;
-      });
-    });
+  }
+
+  function renderItemCard(item: ItemSummary): TrustedHTML {
+    const openHref = editorHrefForItem(item);
+    const name = item.name.trim();
+    const title = item.title.trim() || name || item.id;
+    const pages = item.imageCount === 1n ? "1 page" : `${item.imageCount.toString()} pages`;
+    const placeholder = html`<span class="flex h-full w-full items-center justify-center text-sm text-muted-foreground">No preview</span>`;
+    const thumbnail = item.thumbnailUrl
+      ? html`<img data-item-thumbnail src="${item.thumbnailUrl}" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover object-top" />`
+      : placeholder;
+    return html`
+      <article data-item-card="${item.id}" class="flex flex-col rounded-lg border bg-card text-card-foreground shadow-xs">
+        ${openHref
+          ? html`<a href="${openHref}" tabindex="-1" aria-hidden="true" class="block aspect-[4/3] overflow-hidden rounded-t-lg bg-muted">${thumbnail}</a>`
+          : html`<div class="aspect-[4/3] overflow-hidden rounded-t-lg bg-muted">${thumbnail}</div>`}
+        <div class="flex flex-1 flex-col gap-1 p-4">
+          <h3 class="line-clamp-2 font-semibold leading-snug" title="${title}">${openHref ? html`<a href="${openHref}" class="hover:underline">${title}</a>` : title}</h3>
+          ${name && name !== title ? html`<p class="truncate text-sm">${/^\d+$/.test(name) ? html`<a class="underline" href="https://preserve.lehigh.edu/node/${name}">${name}</a>` : name}</p>` : ""}
+          <p class="text-xs text-muted-foreground">${item.sourceType} · ${pages} · ${formatDateTime(item.createdAt)}</p>
+          <div class="mt-auto">${renderItemActions(item, state.itemExports.get(item.id))}</div>
+        </div>
+      </article>
+    `;
   }
 
   function renderLibrary() {
     if (!state.auth?.authenticated) {
-      setHTML(content, html`<section class="mx-auto max-w-2xl py-16 text-center"><h2 class="text-4xl font-semibold">Create annotations with your workspace</h2><a href="${loginHref(state.auth)}" class="${primary} mt-8">Sign in with Google</a></section>`);
+      setHTML(content, html`<section class="mx-auto max-w-2xl py-16 text-center"><h2 class="text-4xl font-semibold">Create annotations with your workspace</h2>${state.authError ? html`<p class="mt-4 text-sm text-muted-foreground">${state.authError}</p>` : ""}<a href="${loginHref(state.auth)}" class="${primary} mt-8">Sign in with Google</a></section>`);
       return;
     }
-    const annotations = state.itemsQuery ? state.items : state.items.slice(0, 10);
+    // Search re-renders the library; keep the caret where the user is typing.
+    const previousSearch = document.getElementById("library-search") as HTMLInputElement | null;
+    const searchSelection = previousSearch !== null && document.activeElement === previousSearch ? {
+      direction: previousSearch.selectionDirection,
+      end: previousSearch.selectionEnd,
+      start: previousSearch.selectionStart,
+    } : null;
+    const items = state.items;
     setHTML(content, html`
-      <section class="mx-auto max-w-5xl">
+      <div class="mx-auto max-w-7xl">
         ${state.dataError ? html`<div class="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">${state.dataError}</div>` : ""}
-        <section id="transcription-queue" class="${card} mb-6" aria-label="Transcription queue"></section>
-        <div class="${card} mx-auto max-w-3xl">
-          <div class="flex flex-wrap justify-center gap-2">${(["url", "single", "multi", "manifest"] as LibraryTab[]).map((tab) => html`<button data-library-tab="${tab}" class="${tab === state.activeLibraryTab ? primary : buttons}" type="button">${tab}</button>`)}</div>
-          <div class="mt-5 flex flex-wrap items-center gap-3"><label for="library-context-select" class="text-sm">Context</label><select id="library-context-select" class="${input} max-w-xs"><option value="0">Default</option>${contextOptions(state.contexts)}</select></div>
-          <form id="library-form-url" class="${state.activeLibraryTab === "url" ? "mt-5 grid gap-3" : "hidden"}"><input id="library-image-url" aria-label="Image URL" type="url" required class="${input}" placeholder="https://example.org/image.jpg" /><button class="${primary}" type="submit"${processingImageURL ? " disabled" : ""}>${processingImageURL ? "Processing…" : "Process URL"}</button><p id="library-url-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
-          <form id="library-form-single" class="${state.activeLibraryTab === "single" ? "mt-5 grid gap-3" : "hidden"}"><input id="library-single-file" aria-label="Upload one image" type="file" class="${input}" /><button class="${primary}" type="submit">Upload and process</button><p id="library-single-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
-          <form id="library-form-multi" class="${state.activeLibraryTab === "multi" ? "mt-5 grid gap-3" : "hidden"}"><input id="library-multi-files" aria-label="Upload multiple images" type="file" multiple class="${input}" /><div class="flex gap-2"><button class="${primary}" type="submit">Upload or resume batch</button><button id="library-multi-cancel" class="${buttons}" type="button">Cancel</button></div><p id="library-multi-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
-          <form id="library-form-manifest" class="${state.activeLibraryTab === "manifest" ? "mt-5 grid gap-3" : "hidden"}"><input id="library-manifest-url" aria-label="IIIF manifest URL" type="url" required class="${input}" placeholder="https://example.org/manifest.json" /><label class="text-sm"><input type="radio" name="library-manifest-mode" value="import" checked /> Edit imported hOCR directly</label><label class="text-sm"><input type="radio" name="library-manifest-mode" value="reprocess" /> Reprocess imported pages</label><button class="${primary}" type="submit">Ingest manifest</button><p id="library-manifest-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+        <div class="grid gap-6 lg:grid-cols-3">
+          <section class="${card} lg:col-span-2" aria-labelledby="library-new-heading">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="library-new-heading" class="text-lg font-semibold">New annotation</h2>
+              <div class="flex flex-wrap gap-1 rounded-md bg-muted p-1">${(["url", "single", "multi", "manifest"] as LibraryTab[]).map((tab) => html`<button data-library-tab="${tab}" aria-pressed="${tab === state.activeLibraryTab ? "true" : "false"}" class="${tab === state.activeLibraryTab ? "rounded bg-background px-3 py-1 text-sm font-medium shadow-xs" : "rounded px-3 py-1 text-sm text-muted-foreground hover:text-foreground"}" type="button">${libraryTabLabels[tab]}</button>`)}</div>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-3"><label for="library-context-select" class="text-sm">Context</label><select id="library-context-select" class="${input} max-w-xs"><option value="0">Default</option>${contextOptions(state.contexts)}</select></div>
+            <form id="library-form-url" class="${state.activeLibraryTab === "url" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-image-url" aria-label="Image URL" type="url" required class="${input}" placeholder="https://example.org/image.jpg" /><button class="${primary} justify-self-start" type="submit"${processingImageURL ? " disabled" : ""}>${processingImageURL ? "Processing…" : "Process URL"}</button><p id="library-url-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+            <form id="library-form-single" class="${state.activeLibraryTab === "single" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-single-file" aria-label="Upload one image" type="file" class="${input}" /><button class="${primary} justify-self-start" type="submit">Upload and process</button><p id="library-single-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+            <form id="library-form-multi" class="${state.activeLibraryTab === "multi" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-multi-files" aria-label="Upload multiple images" type="file" multiple class="${input}" /><div class="flex gap-2"><button class="${primary}" type="submit">Upload or resume batch</button><button id="library-multi-cancel" class="${buttons}" type="button">Cancel</button></div><p id="library-multi-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+            <form id="library-form-manifest" class="${state.activeLibraryTab === "manifest" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-manifest-url" aria-label="IIIF manifest URL" type="url" required class="${input}" placeholder="https://example.org/manifest.json" /><label class="text-sm"><input type="radio" name="library-manifest-mode" value="import" checked /> Edit imported hOCR directly</label><label class="text-sm"><input type="radio" name="library-manifest-mode" value="reprocess" /> Reprocess imported pages</label><button class="${primary} justify-self-start" type="submit">Ingest manifest</button><p id="library-manifest-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+          </section>
+          <section id="transcription-queue" class="${card}" aria-label="Transcription queue"></section>
         </div>
-        <div class="mt-8 flex flex-wrap items-center justify-between gap-3"><h2 class="text-2xl font-semibold">${state.itemsQuery ? "Search results" : "Latest ten items"}</h2><div class="flex gap-2">${state.itemsQuery && state.itemsNextPageToken ? html`<button id="library-load-more" class="${buttons}" type="button"${state.itemsLoadingMore ? " disabled" : ""}>${state.itemsLoadingMore ? "Loading…" : "Load more"}</button>` : ""}<button id="library-refresh" class="${buttons}" type="button">Refresh</button></div></div>
-        ${annotations.length === 0 ? html`<div class="${card} mt-5 text-sm text-muted-foreground">${state.itemsQuery ? "No annotations match this search." : "No annotations yet."}</div>` : html`<div class="mt-5 overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-border"><th class="p-3" scope="col">Item</th><th class="p-3" scope="col">Source</th><th class="p-3" scope="col">Pages</th><th class="p-3" scope="col">Created</th><th class="p-3" scope="col">Actions</th></tr></thead><tbody>${annotations.map((item) => html`<tr class="border-b border-border"><th class="p-3 align-top" scope="row"><div>${/^\d+$/.test(item.name) ? html`<a class="underline" href="https://preserve.lehigh.edu/node/${item.name}">${item.name}</a>` : item.name || item.id}</div><div class="text-xs font-normal text-muted-foreground">${item.id}</div></th><td class="p-3 align-top">${item.sourceType}</td><td class="p-3 align-top">${item.imageCount.toString()}</td><td class="p-3 align-top">${formatDateTime(item.createdAt)}</td><td class="p-3 align-top">${renderItemActions(item, state.itemExports.get(item.id))}</td></tr>`)}</tbody></table></div>`}
-      </section>
+        <section class="mt-10" aria-labelledby="library-items-heading">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 id="library-items-heading" class="mr-auto text-2xl font-semibold">${state.itemsQuery ? "Search results" : "Items"}</h2>
+            <label class="sr-only" for="library-search">Search items</label>
+            <input id="library-search" type="search" value="${state.search}" placeholder="Search identifiers, titles, OCR text" class="${input} sm:w-80" />
+            <button id="library-refresh" class="${buttons}" type="button">Refresh</button>
+          </div>
+          ${items.length === 0
+            ? html`<div class="${card} mt-5 text-sm text-muted-foreground">${state.itemsQuery ? "No items match this search." : "No items yet."}</div>`
+            : html`<div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">${items.map(renderItemCard)}</div>`}
+          ${state.itemsNextPageToken ? html`<div class="mt-6 flex justify-center"><button id="library-load-more" class="${buttons}" type="button"${state.itemsLoadingMore ? " disabled" : ""}>${state.itemsLoadingMore ? "Loading…" : "Load more"}</button></div>` : ""}
+        </section>
+      </div>
     `);
     renderQueue();
     bindLibraryActions();
+    const search = document.getElementById("library-search") as HTMLInputElement | null;
+    if (search && searchSelection) {
+      search.focus({ preventScroll: true });
+      if (searchSelection.start !== null && searchSelection.end !== null) {
+        search.setSelectionRange(searchSelection.start, searchSelection.end, searchSelection.direction ?? undefined);
+      }
+    }
   }
 
   function bindLibraryActions() {
@@ -625,6 +623,21 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       renderAll();
     });
     document.getElementById("library-load-more")?.addEventListener("click", () => void loadMoreItems());
+    document.getElementById("library-search")?.addEventListener("input", (event) => {
+      state.search = (event.target as HTMLInputElement).value;
+      if (itemSearchTimer !== undefined) window.clearTimeout(itemSearchTimer);
+      itemSearchTimer = window.setTimeout(() => {
+        itemSearchTimer = undefined;
+        void (async () => {
+          await refreshWorkspaceScopedData();
+          renderAll();
+        })();
+      }, 250);
+    });
+    // Thumbnails come from source servers; a broken one falls back to the placeholder.
+    content.querySelectorAll<HTMLImageElement>("[data-item-thumbnail]").forEach((image) => image.addEventListener("error", () => {
+      setHTML(image.parentElement!, html`<span class="flex h-full w-full items-center justify-center text-sm text-muted-foreground">No preview</span>`);
+    }, { once: true }));
     document.getElementById("library-form-url")?.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (processingImageURL) return;
@@ -1111,7 +1124,6 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
 
   function renderAll() {
     renderTopbar();
-    renderSidebar();
     renderLibrary();
     renderDrawer();
     renderAccountFab();

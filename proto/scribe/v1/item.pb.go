@@ -377,8 +377,13 @@ type ItemSummary struct {
 	CreatedAt           string                 `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt           string                 `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	ExternalReferenceId string                 `protobuf:"bytes,8,opt,name=external_reference_id,json=externalReferenceId,proto3" json:"external_reference_id,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Original title from metadata.title, when an integration supplied one.
+	Title string `protobuf:"bytes,9,opt,name=title,proto3" json:"title,omitempty"`
+	// Small browser-loadable image for the first page: a IIIF Image API request
+	// bounded to 400px when the image has a service, otherwise the image URL.
+	ThumbnailUrl  string `protobuf:"bytes,10,opt,name=thumbnail_url,json=thumbnailUrl,proto3" json:"thumbnail_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ItemSummary) Reset() {
@@ -463,6 +468,20 @@ func (x *ItemSummary) GetUpdatedAt() string {
 func (x *ItemSummary) GetExternalReferenceId() string {
 	if x != nil {
 		return x.ExternalReferenceId
+	}
+	return ""
+}
+
+func (x *ItemSummary) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ItemSummary) GetThumbnailUrl() string {
+	if x != nil {
+		return x.ThumbnailUrl
 	}
 	return ""
 }
@@ -2340,7 +2359,7 @@ const file_scribe_v1_item_proto_rawDesc = "" +
 	"updated_at\x18\t \x01(\tR\tupdatedAt\x122\n" +
 	"\x15external_reference_id\x18\n" +
 	" \x01(\tR\x13externalReferenceId\x12H\n" +
-	"\rdocument_type\x18\v \x01(\tB#\xbaH r\x1e\x18@2\x1a^$|^[a-z][a-z0-9_-]{0,63}$R\fdocumentType\"\xa0\x02\n" +
+	"\rdocument_type\x18\v \x01(\tB#\xbaH r\x1e\x18@2\x1a^$|^[a-z][a-z0-9_-]{0,63}$R\fdocumentType\"\xdb\x02\n" +
 	"\vItemSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -2353,7 +2372,10 @@ const file_scribe_v1_item_proto_rawDesc = "" +
 	"created_at\x18\x06 \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\a \x01(\tR\tupdatedAt\x122\n" +
-	"\x15external_reference_id\x18\b \x01(\tR\x13externalReferenceId\"\x81\x01\n" +
+	"\x15external_reference_id\x18\b \x01(\tR\x13externalReferenceId\x12\x14\n" +
+	"\x05title\x18\t \x01(\tR\x05title\x12#\n" +
+	"\rthumbnail_url\x18\n" +
+	" \x01(\tR\fthumbnailUrl\"\x81\x01\n" +
 	"\x10ListItemsRequest\x12$\n" +
 	"\tpage_size\x18\x01 \x01(\rB\a\xbaH\x04*\x02\x18dR\bpageSize\x12'\n" +
 	"\n" +

@@ -43,8 +43,8 @@ describe("item delete action", () => {
 
       expect(deleteButton?.dataset.itemDelete).toBe("item-7");
       expect(deleteButton?.getAttribute("aria-label")).toBe("Delete item Folio 7");
-      expect(deleteButton?.classList.contains("bg-destructive")).toBe(true);
-      expect(deleteButton?.classList.contains("text-background")).toBe(true);
+      expect(deleteButton?.classList.contains("text-destructive")).toBe(true);
+      expect(deleteButton?.closest("details")?.querySelector("summary")?.textContent).toBe("More ▾");
       expect(deleteButton?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
       expect(deleteButton?.textContent?.trim()).toBe("Delete");
     }

@@ -47,6 +47,7 @@ WHERE id = sqlc.arg(id);
 SELECT
   items.id,
   items.name,
+  CAST(CASE WHEN JSON_TYPE(JSON_EXTRACT(items.metadata, '$.title')) = 'STRING' THEN JSON_UNQUOTE(JSON_EXTRACT(items.metadata, '$.title')) ELSE '' END AS CHAR(512)) AS title,
   items.source_type,
   items.external_reference_id,
   items.created_at,

@@ -78,6 +78,7 @@ type ListItemsPageParams struct {
 type ItemSummary struct {
 	ID                  string
 	Name                string
+	Title               string
 	SourceType          ItemsSourceType
 	ExternalReferenceID string
 	CreatedAt           time.Time
@@ -101,7 +102,19 @@ func (q *Queries) ListItemsPage(ctx context.Context, arg ListItemsPageParams) ([
 	}
 	out := make([]ItemSummary, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ItemSummary(row))
+		title, err := summaryTitle(row.Title)
+		if err != nil {
+			return nil, fmt.Errorf("item %q title: %w", row.ID, err)
+		}
+		out = append(out, ItemSummary{
+			ID:                  row.ID,
+			Name:                row.Name,
+			Title:               title,
+			SourceType:          row.SourceType,
+			ExternalReferenceID: row.ExternalReferenceID,
+			CreatedAt:           row.CreatedAt,
+			UpdatedAt:           row.UpdatedAt,
+		})
 	}
 	return out, nil
 }
@@ -272,4 +285,19 @@ func (q *Queries) SetItemImageCanvasURIIfMissing(ctx context.Context, id uint64,
 
 func (q *Queries) CountItemImagesByURL(ctx context.Context, imageURL string) (int64, error) {
 	return q.CountItemImagesByURLManual(ctx, imageURL)
+}
+
+// summaryTitle converts the computed metadata.title column, which sqlc cannot
+// type, into a string. The query already bounds it to 512 characters.
+func summaryTitle(value any) (string, error) {
+	switch v := value.(type) {
+	case nil:
+		return "", nil
+	case []byte:
+		return string(v), nil
+	case string:
+		return v, nil
+	default:
+		return "", fmt.Errorf("unexpected type %T", value)
+	}
 }

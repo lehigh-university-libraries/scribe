@@ -974,6 +974,30 @@ func (h *Handler) createInitialAnnotationPage(ctx context.Context, image store.I
 	return true, nil
 }
 
+// thumbnailWidth is the IIIF size requested for library thumbnails. A width-only
+// size ("w,") is level 1 in both Image API 2 and 3.
+const thumbnailWidth = "400,"
+
+// thumbnailURL returns a browser-loadable small rendering of an item image.
+// Images with a IIIF Image service are requested at thumbnailWidth; other
+// external images fall back to their source URL.
+func thumbnailURL(imageURL, sourceBase, iiifBase string) string {
+	if strings.HasPrefix(imageURL, staticUploadsPrefix) {
+		if iiifBase == "" {
+			return imageURL
+		}
+		iiifID, err := iiifIdentifierFromImageURL(imageURL, sourceBase)
+		if err != nil {
+			return imageURL
+		}
+		return iiifBase + "/" + iiifID + "/full/" + thumbnailWidth + "/0/default.jpg"
+	}
+	if serviceID := iiifServiceFromImageURL(imageURL); serviceID != "" {
+		return serviceID + "/full/" + thumbnailWidth + "/0/default.jpg"
+	}
+	return imageURL
+}
+
 // buildImageBody returns a IIIF Presentation v3 painting body for the given image URL.
 // For local uploads it wraps the image in a IIIF Image Service descriptor.
 // For external URLs it detects and reuses any IIIF image service embedded in the URL;

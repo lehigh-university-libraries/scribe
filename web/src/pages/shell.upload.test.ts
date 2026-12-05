@@ -103,6 +103,8 @@ function itemSummary(
   return {
     id,
     name,
+    title: "",
+    thumbnailUrl: "",
     sourceType,
     imageCount: 0n,
     createdAt,
@@ -183,7 +185,7 @@ describe("annotation upload actions", () => {
 
     expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 50 }));
     expect(document.body.textContent).toContain("Newest");
-    document.getElementById("sidebar-load-more")?.click();
+    document.getElementById("library-load-more")?.click();
 
     await waitFor(() => {
       expect(listItems).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 50, pageToken: "next-page" }));
@@ -219,9 +221,10 @@ describe("annotation upload actions", () => {
     } as never);
 
     expect(document.querySelector('a[href*="/v1/items/"][href*="export"]')).toBeNull();
-    const download = document.querySelector<HTMLDetailsElement>('#shell-content details[name="item-download"]')!;
+    const download = document.querySelector<HTMLDetailsElement>('#shell-content details[name="item-actions"]')!;
     expect(download.open).toBe(false);
-    expect(download.querySelector('summary')?.textContent).toContain("Download");
+    expect(download.querySelector('summary')?.textContent).toContain("More");
+    expect(download.textContent).toContain("Download");
     download.querySelector('summary')!.click();
     expect(download.open).toBe(true);
     expect(Array.from(download.querySelectorAll('[data-item-export]'), (button) => button.textContent)).toEqual([
@@ -276,10 +279,8 @@ describe("annotation upload actions", () => {
     });
   });
 
-  it.each([
-    ["homepage", "#shell-content"],
-    ["sidebar", "#shell-sidebar"],
-  ])("keeps an item when deletion is dismissed from the %s", async (_location, rootSelector) => {
+  it("keeps an item when deletion is dismissed", async () => {
+    const rootSelector = "#shell-content";
     const summary = itemSummary("item-keep", "Keep this item");
     const confirm = vi.fn(() => false);
     Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
@@ -292,10 +293,8 @@ describe("annotation upload actions", () => {
     expect(document.querySelector(`${rootSelector} [data-item-delete="item-keep"]`)).toBeTruthy();
   });
 
-  it.each([
-    ["homepage", "#shell-content"],
-    ["sidebar", "#shell-sidebar"],
-  ])("deletes and removes an item selected from the %s", async (_location, rootSelector) => {
+  it("deletes and removes an item", async () => {
+    const rootSelector = "#shell-content";
     const summary = itemSummary("item-delete", "Delete this item");
     Object.defineProperty(window, "confirm", { configurable: true, value: vi.fn(() => true) });
     vi.mocked(deleteItem).mockResolvedValue({} as never);
@@ -311,17 +310,17 @@ describe("annotation upload actions", () => {
     });
   });
 
-  it("contains a sidebar delete failure and keeps the item retryable", async () => {
+  it("contains a delete failure and keeps the item retryable", async () => {
     const summary = itemSummary("item-delete-fails", "Delete failure");
     Object.defineProperty(window, "confirm", { configurable: true, value: vi.fn(() => true) });
     vi.mocked(deleteItem).mockRejectedValue(new Error("storage unavailable"));
     await setupShell("library", vi.fn(), undefined, { items: [summary], nextPageToken: "" });
 
-    document.querySelector<HTMLButtonElement>('#shell-sidebar [data-item-delete="item-delete-fails"]')?.click();
+    document.querySelector<HTMLButtonElement>('#shell-content [data-item-delete="item-delete-fails"]')?.click();
 
     await waitFor(() => {
       const deleteButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-item-delete="item-delete-fails"]'));
-      expect(deleteButtons).toHaveLength(2);
+      expect(deleteButtons).toHaveLength(1);
       expect(deleteButtons.every((button) => !button.disabled && button.textContent?.trim() === "Delete")).toBe(true);
       const alerts = Array.from(document.querySelectorAll<HTMLElement>('[role="alert"]'));
       expect(alerts.some((alert) => alert.textContent === "Delete failed: storage unavailable")).toBe(true);
@@ -329,7 +328,7 @@ describe("annotation upload actions", () => {
     expect(listItems).toHaveBeenCalledOnce();
   });
 
-  it("submits one delete while duplicate homepage and sidebar actions are in flight", async () => {
+  it("submits one delete while a repeated delete action is in flight", async () => {
     const summary = {
       ...itemSummary("item-delete-once", "Delete once"),
       imageCount: 1n,
@@ -344,23 +343,20 @@ describe("annotation upload actions", () => {
     await setupShell("library", vi.fn(), undefined, { items: [summary], nextPageToken: "" });
     vi.mocked(listItems).mockResolvedValueOnce({ items: [], nextPageToken: "" });
     const homeDelete = document.querySelector<HTMLButtonElement>('#shell-content [data-item-delete="item-delete-once"]');
-    const sidebarDelete = document.querySelector<HTMLButtonElement>('#shell-sidebar [data-item-delete="item-delete-once"]');
     expect(homeDelete).toBeTruthy();
-    expect(sidebarDelete).toBeTruthy();
 
     homeDelete!.click();
-    sidebarDelete!.click();
+    homeDelete!.click();
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(deleteItem).toHaveBeenCalledOnce();
     const pendingButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-item-delete="item-delete-once"]'));
-    expect(pendingButtons).toHaveLength(2);
+    expect(pendingButtons).toHaveLength(1);
     expect(pendingButtons.map((button) => ({
       ariaBusy: button.getAttribute("aria-busy"),
       disabled: button.disabled,
       text: button.textContent?.trim(),
     }))).toEqual([
-      { ariaBusy: "true", disabled: true, text: "Deleting…" },
       { ariaBusy: "true", disabled: true, text: "Deleting…" },
     ]);
     const pendingExports = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-item-export="item-delete-once"]'));
@@ -373,28 +369,30 @@ describe("annotation upload actions", () => {
     await waitFor(() => expect(document.querySelector('[data-item-delete="item-delete-once"]')).toBeNull());
   });
 
-  it("shows ten recent items in a table while sidebar names disclose their actions", async () => {
-    const items = Array.from({ length: 12 }, (_, index) => itemSummary(`item-${index}`, `Title ${index}`));
+  it("shows every loaded item as a card with its metadata title and thumbnail", async () => {
+    const items = Array.from({ length: 12 }, (_, index) => itemSummary(`item-${index}`, `Name ${index}`));
     items[0].name = "431833";
+    items[0].title = "Historia of Nicholas";
+    items[0].imageCount = 3n;
+    items[0].previewImage = { id: 71n } as TestItemPage["items"][number]["previewImage"];
+    items[0].thumbnailUrl = "https://images.example/iiif/3/page/full/400,/0/default.jpg";
     await setupShell("library", vi.fn(), undefined, { items, nextPageToken: "next-page" });
-    expect(document.querySelectorAll("#shell-content table tbody tr")).toHaveLength(10);
-    expect(document.querySelector("#shell-content table tbody tr")?.textContent).toContain("431833");
-    expect(document.querySelector('#shell-content table tbody tr a[href="https://preserve.lehigh.edu/node/431833"]')?.textContent).toBe("431833");
-    expect(document.querySelector('#shell-content table tbody tr [data-item-logs="item-0"]')).toBeTruthy();
-    expect(document.querySelectorAll("#shell-sidebar [data-item-menu]")).toHaveLength(12);
-    const menu = document.querySelector<HTMLDetailsElement>("#shell-sidebar [data-item-menu]")!;
-    expect(menu.open).toBe(false);
-    expect(menu.querySelector("summary")?.textContent).toBe("431833");
-    menu.dispatchEvent(new Event("mouseenter"));
-    expect(menu.open).toBe(true);
-    menu.dispatchEvent(new Event("mouseleave"));
-    expect(menu.open).toBe(false);
-    menu.querySelector("summary")?.click();
-    expect(menu.open).toBe(true);
-    expect(menu.querySelector('[data-item-logs="item-0"]')).toBeTruthy();
-    menu.querySelector("summary")?.click();
-    expect(menu.open).toBe(false);
-    expect(document.getElementById("library-load-more")).toBeNull();
+
+    expect(document.getElementById("shell-sidebar")).toBeNull();
+    expect(document.querySelectorAll("#shell-content [data-item-card]")).toHaveLength(12);
+    const card = document.querySelector<HTMLElement>('#shell-content [data-item-card="item-0"]')!;
+    expect(card.querySelector("h3")?.textContent?.trim()).toBe("Historia of Nicholas");
+    expect(card.querySelector('a[href="https://preserve.lehigh.edu/node/431833"]')?.textContent).toBe("431833");
+    expect(card.textContent).toContain("3 pages");
+    expect(card.querySelector<HTMLImageElement>("img[data-item-thumbnail]")?.getAttribute("src")).toBe(items[0].thumbnailUrl);
+    expect(card.querySelector('[data-item-logs="item-0"]')).toBeTruthy();
+    expect(Array.from(card.querySelectorAll('a[href*="itemImageId=71"]'), (link) => link.textContent?.trim())).toContain("Open editor");
+
+    const untitled = document.querySelector<HTMLElement>('#shell-content [data-item-card="item-1"]')!;
+    expect(untitled.querySelector("h3")?.textContent?.trim()).toBe("Name 1");
+    expect(untitled.querySelector("img")).toBeNull();
+    expect(untitled.textContent).toContain("No preview");
+    expect(document.getElementById("library-load-more")).toBeTruthy();
   });
 
   it("searches the complete library through the server", async () => {
@@ -407,7 +405,7 @@ describe("annotation upload actions", () => {
       nextPageToken: "",
     });
 
-    const search = document.getElementById("sidebar-search") as HTMLInputElement;
+    const search = document.getElementById("library-search") as HTMLInputElement;
     search.focus();
     search.value = "older";
     search.setSelectionRange(3, 3);
@@ -417,8 +415,8 @@ describe("annotation upload actions", () => {
       expect(listItems).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 50, query: "older" }));
       expect(document.body.textContent).toContain("Older");
       expect(document.body.textContent).not.toContain("Newest");
-      expect(document.activeElement).toBe(document.getElementById("sidebar-search"));
-      expect((document.getElementById("sidebar-search") as HTMLInputElement).selectionStart).toBe(3);
+      expect(document.activeElement).toBe(document.getElementById("library-search"));
+      expect((document.getElementById("library-search") as HTMLInputElement).selectionStart).toBe(3);
     });
   });
 
@@ -432,12 +430,12 @@ describe("annotation upload actions", () => {
         options.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
       }))
       .mockResolvedValueOnce({ items: [itemSummary("item-second", "Second result")], nextPageToken: "" });
-    const search = document.getElementById("sidebar-search") as HTMLInputElement;
+    const search = document.getElementById("library-search") as HTMLInputElement;
     search.value = "first";
     search.dispatchEvent(new Event("input"));
     await waitFor(() => expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ query: "first" })));
 
-    const currentSearch = document.getElementById("sidebar-search") as HTMLInputElement;
+    const currentSearch = document.getElementById("library-search") as HTMLInputElement;
     currentSearch.value = "second";
     currentSearch.dispatchEvent(new Event("input"));
 
@@ -460,8 +458,8 @@ describe("annotation upload actions", () => {
         nextPageToken: "",
       });
 
-    document.getElementById("sidebar-load-more")?.click();
-    const workspaceSelect = document.getElementById("sidebar-workspace-select") as HTMLSelectElement;
+    document.getElementById("library-load-more")?.click();
+    const workspaceSelect = document.getElementById("shell-workspace-select") as HTMLSelectElement;
     const otherWorkspace = document.createElement("option");
     otherWorkspace.textContent = "Other workspace";
     otherWorkspace.value = "8";
@@ -1286,7 +1284,7 @@ describe("annotation upload actions", () => {
     (document.getElementById("settings-api-key-name") as HTMLInputElement).value = "Stale key";
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-    const workspaceSelect = document.getElementById("sidebar-workspace-select") as HTMLSelectElement;
+    const workspaceSelect = document.getElementById("shell-workspace-select") as HTMLSelectElement;
     const otherWorkspace = document.createElement("option");
     otherWorkspace.textContent = "Other workspace";
     otherWorkspace.value = "8";
