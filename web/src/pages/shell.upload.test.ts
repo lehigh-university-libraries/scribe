@@ -8,6 +8,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts } from 
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItemExportSnapshot, importManifest, listItems, listItemProviderCallAudits, prepareItemExport, UploadBatchCancellationError, uploadItemImages, type UploadBatchProgress } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
+import { getTranscriptionQueue } from "../api/transcription";
 import { addWorkspaceMember, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspaceMember } from "../api/workspaces";
 import { AnnotationExportFormat } from "../proto/scribe/v1/annotation_pb";
 import { UploadBatchFileStatus } from "../proto/scribe/v1/item_pb";
@@ -59,6 +60,8 @@ vi.mock("../api/processing", () => ({
   processImageURL: vi.fn(),
   reprocessItemImage: vi.fn(),
 }));
+
+vi.mock("../api/transcription", () => ({ getTranscriptionQueue: vi.fn() }));
 
 vi.mock("../api/workspaces", () => ({
   addWorkspaceMember: vi.fn(),
@@ -127,6 +130,7 @@ async function setupShell(
   } as never);
   vi.mocked(listWorkspaces).mockResolvedValue([{ workspace, role: "admin" }] as never);
   vi.mocked(listItems).mockResolvedValue(itemPage);
+  vi.mocked(getTranscriptionQueue).mockResolvedValue({ itemsWithWaitingPages: 2n, waitingPages: 7n, processingPages: 1n } as never);
   vi.mocked(listContexts).mockResolvedValue([]);
   vi.mocked(getModelCatalog).mockResolvedValue(catalog ?? {
     transcriptionProviders: [
@@ -157,6 +161,14 @@ async function setupShell(
 describe("annotation upload actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("shows the workspace transcription backlog", async () => {
+    await setupShell();
+    const queue = document.getElementById("transcription-queue");
+    expect(queue?.textContent).toMatch(/2\s*Items with waiting pages/);
+    expect(queue?.textContent).toMatch(/7\s*Pages waiting for a worker/);
+    expect(queue?.textContent).toMatch(/1\s*Pages processing/);
   });
 
   it("loads the annotation library incrementally with the server continuation token", async () => {

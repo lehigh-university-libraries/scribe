@@ -85,6 +85,15 @@ FROM transcription_jobs
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND status IN ('pending', 'running');
 
+-- name: GetWorkspaceTranscriptionQueueSummary :one
+SELECT COUNT(DISTINCT CASE WHEN tj.status = 'pending' THEN ii.item_id END) AS items_with_waiting_pages,
+       COUNT(CASE WHEN tj.status = 'pending' THEN 1 END) AS waiting_pages,
+       COUNT(CASE WHEN tj.status = 'running' THEN 1 END) AS processing_pages
+FROM transcription_jobs tj
+JOIN item_images ii ON ii.id = tj.item_image_id AND ii.workspace_id = tj.workspace_id
+WHERE tj.workspace_id = sqlc.arg(workspace_id)
+  AND tj.status IN ('pending', 'running');
+
 -- name: GetTranscriptionJobManual :one
 SELECT
   id,

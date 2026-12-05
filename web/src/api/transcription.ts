@@ -3,10 +3,17 @@ import { TranscriptionService } from "../proto/scribe/v1/transcription_pb";
 import type {
   TranscriptionJob,
   TranscriptionJobSummary,
+  TranscriptionQueueSummary,
 } from "../proto/scribe/v1/transcription_pb";
 import { getTransport } from "./transport";
 
 export type { TranscriptionJob, TranscriptionJobSummary };
+
+export async function getTranscriptionQueue(): Promise<TranscriptionQueueSummary> {
+  const response = await client().listTranscriptionJobs({ itemImageId: 0n, pageSize: 1 });
+  if (!response.queue) throw new Error("Transcription queue is unavailable");
+  return response.queue;
+}
 
 export interface TranscriptionJobPage {
   jobs: TranscriptionJobSummary[];

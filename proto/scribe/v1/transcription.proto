@@ -132,6 +132,14 @@ message ListTranscriptionJobsRequest {
 message ListTranscriptionJobsResponse {
   repeated TranscriptionJobSummary jobs = 1;
   string next_page_token = 2;
+  // Present for workspace-wide requests; counts only active transcription jobs.
+  TranscriptionQueueSummary queue = 3;
+}
+
+message TranscriptionQueueSummary {
+  int64 items_with_waiting_pages = 1;
+  int64 waiting_pages = 2;
+  int64 processing_pages = 3;
 }
 
 // StreamTranscriptionJobRequest opens a server-sent-events stream for a job.

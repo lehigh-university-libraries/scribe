@@ -275,6 +275,11 @@ func (s *TranscriptionJobStore) ClaimableQueueSnapshot(ctx context.Context) (Tra
 	return snapshot, nil
 }
 
+// WorkspaceQueueSummary counts active page jobs and their parent items.
+func (s *TranscriptionJobStore) WorkspaceQueueSummary(ctx context.Context, workspaceID uint64) (db.GetWorkspaceTranscriptionQueueSummaryRow, error) {
+	return s.q.GetWorkspaceTranscriptionQueueSummary(ctx, workspaceID)
+}
+
 func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, processingContext Context) (uint64, error) {
 	if s == nil || s.pool == nil || itemImageID == 0 {
 		return 0, fmt.Errorf("create transcription job: store and item image are required")

@@ -363,6 +363,29 @@ func (q *Queries) GetTranscriptionJobManual(ctx context.Context, id uint64) (Tra
 	return i, err
 }
 
+const getWorkspaceTranscriptionQueueSummary = `-- name: GetWorkspaceTranscriptionQueueSummary :one
+SELECT COUNT(DISTINCT CASE WHEN tj.status = 'pending' THEN ii.item_id END) AS items_with_waiting_pages,
+       COUNT(CASE WHEN tj.status = 'pending' THEN 1 END) AS waiting_pages,
+       COUNT(CASE WHEN tj.status = 'running' THEN 1 END) AS processing_pages
+FROM transcription_jobs tj
+JOIN item_images ii ON ii.id = tj.item_image_id AND ii.workspace_id = tj.workspace_id
+WHERE tj.workspace_id = ?
+  AND tj.status IN ('pending', 'running')
+`
+
+type GetWorkspaceTranscriptionQueueSummaryRow struct {
+	ItemsWithWaitingPages int64 `json:"items_with_waiting_pages"`
+	WaitingPages          int64 `json:"waiting_pages"`
+	ProcessingPages       int64 `json:"processing_pages"`
+}
+
+func (q *Queries) GetWorkspaceTranscriptionQueueSummary(ctx context.Context, workspaceID uint64) (GetWorkspaceTranscriptionQueueSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceTranscriptionQueueSummary, workspaceID)
+	var i GetWorkspaceTranscriptionQueueSummaryRow
+	err := row.Scan(&i.ItemsWithWaitingPages, &i.WaitingPages, &i.ProcessingPages)
+	return i, err
+}
+
 const listTranscriptionJobsByItemImagePageManual = `-- name: ListTranscriptionJobsByItemImagePageManual :many
 SELECT
   tj.id,

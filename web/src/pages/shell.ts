@@ -5,6 +5,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts, type C
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItem, getItemExportSnapshot, importManifest, listItemProviderCallAudits, listItems, prepareItemExport, setItemDocumentType, UploadBatchCancellationError, uploadItemImages } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
+import { getTranscriptionQueue } from "../api/transcription";
 import { addWorkspaceMember, createWorkspace, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspace, updateWorkspaceMember } from "../api/workspaces";
 import { applyWorkspaceToLocation, getCurrentWorkspaceId, setCurrentWorkspaceId, syncWorkspaceSelectionFromLocation, workspaceAwarePath } from "../lib/workspace";
 import { mapConcurrent } from "../lib/async";
@@ -12,6 +13,7 @@ import { html, setHTML, uint64ToString } from "../lib/util";
 import type { AnnotationExportFormat } from "../proto/scribe/v1/annotation_pb";
 import { ContextSchema, type Context, type GetModelCatalogResponse } from "../proto/scribe/v1/context_pb";
 import { UploadBatchFileStatus, type ItemSummary } from "../proto/scribe/v1/item_pb";
+import type { TranscriptionQueueSummary } from "../proto/scribe/v1/transcription_pb";
 import type { WorkspaceAccess, WorkspaceMember } from "../proto/scribe/v1/workspace_pb";
 import { avatar, buttons, canAdminWorkspace, canWriteWorkspace, card, contextOptions, currentWorkspace, currentWorkspaceRole, formatDateTime, input, itemExportFormats, loginHref, primary, renderAPIKeys, renderItemActions, renderProviderSecrets, workspaceIdString, type ItemExportActionState } from "./shell_helpers";
 
@@ -40,6 +42,7 @@ interface ShellState {
   apiKeys: APIKeyRecord[];
   members: WorkspaceMember[];
   itemExports: Map<string, ItemExportActionState>;
+  queue: TranscriptionQueueSummary | null;
 }
 export async function renderShell(app: HTMLElement, initialView: ShellView): Promise<void> {
   syncWorkspaceSelectionFromLocation();
@@ -64,6 +67,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     apiKeys: [],
     members: [],
     itemExports: new Map(),
+    queue: null,
   };
   let itemListGeneration = 0;
   let itemSearchTimer: number | undefined;
@@ -89,6 +93,31 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   let workspaceEventRefreshRunning = false;
   let workspaceEventRefreshPending = false;
   let disposed = false;
+  let queueGeneration = 0;
+
+  async function refreshQueue(): Promise<void> {
+    const generation = ++queueGeneration;
+    const workspaceID = state.currentWorkspaceId;
+    const queue = state.auth?.authenticated ? await getTranscriptionQueue().catch(() => null) : null;
+    if (disposed || generation !== queueGeneration || workspaceID !== state.currentWorkspaceId) return;
+    state.queue = queue;
+    renderQueue();
+  }
+
+  function renderQueue(): void {
+    const target = document.getElementById("transcription-queue");
+    if (!target) return;
+    const queue = state.queue;
+    setHTML(target, queue ? html`
+      <h2 class="text-lg font-semibold">Transcription queue</h2>
+      <div class="mt-3 grid gap-4 sm:grid-cols-3">
+        <div><p class="text-2xl font-semibold">${queue.itemsWithWaitingPages.toString()}</p><p class="text-sm text-muted-foreground">Items with waiting pages</p></div>
+        <div><p class="text-2xl font-semibold">${queue.waitingPages.toString()}</p><p class="text-sm text-muted-foreground">Pages waiting for a worker</p></div>
+        <div><p class="text-2xl font-semibold">${queue.processingPages.toString()}</p><p class="text-sm text-muted-foreground">Pages processing</p></div>
+      </div>
+      <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included.</p>
+    ` : html`<h2 class="text-lg font-semibold">Transcription queue</h2><p class="mt-2 text-sm text-muted-foreground">Queue status unavailable.</p>`);
+  }
 
   setHTML(app, html`
     <div class="min-h-screen text-foreground">
@@ -194,7 +223,10 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
 
   function selectCurrentWorkspace(workspaceId: string | number | bigint | null | undefined): string {
     const nextWorkspaceId = applyWorkspaceToLocation(workspaceId);
-    if (nextWorkspaceId !== state.currentWorkspaceId) invalidatePendingAPIKeyCreation();
+    if (nextWorkspaceId !== state.currentWorkspaceId) {
+      invalidatePendingAPIKeyCreation();
+      state.queue = null;
+    }
     state.currentWorkspaceId = nextWorkspaceId;
     return nextWorkspaceId;
   }
@@ -361,7 +393,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       state.itemsNextPageToken = "";
       state.itemsLoadingMore = false;
     }
-    const [items, contexts, catalog] = await Promise.allSettled([listItemPage(query, "", listController.signal), listContexts(), getModelCatalog()]);
+    const [items, contexts, catalog] = await Promise.allSettled([listItemPage(query, "", listController.signal), listContexts(), getModelCatalog(), refreshQueue()]);
     if (refreshGeneration !== itemListGeneration) return;
     if (itemListAbortController === listController) itemListAbortController = undefined;
     state.items = items.status === "fulfilled" ? items.value.items : [];
@@ -566,6 +598,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
     setHTML(content, html`
       <section class="mx-auto max-w-5xl">
         ${state.dataError ? html`<div class="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">${state.dataError}</div>` : ""}
+        <section id="transcription-queue" class="${card} mb-6" aria-label="Transcription queue"></section>
         <div class="${card} mx-auto max-w-3xl">
           <div class="flex flex-wrap justify-center gap-2">${(["url", "single", "multi", "manifest"] as LibraryTab[]).map((tab) => html`<button data-library-tab="${tab}" class="${tab === state.activeLibraryTab ? primary : buttons}" type="button">${tab}</button>`)}</div>
           <div class="mt-5 flex flex-wrap items-center gap-3"><label for="library-context-select" class="text-sm">Context</label><select id="library-context-select" class="${input} max-w-xs"><option value="0">Default</option>${contextOptions(state.contexts)}</select></div>
@@ -578,6 +611,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
         ${annotations.length === 0 ? html`<div class="${card} mt-5 text-sm text-muted-foreground">${state.itemsQuery ? "No annotations match this search." : "No annotations yet."}</div>` : html`<div class="mt-5 overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-border"><th class="p-3" scope="col">Item</th><th class="p-3" scope="col">Source</th><th class="p-3" scope="col">Pages</th><th class="p-3" scope="col">Created</th><th class="p-3" scope="col">Actions</th></tr></thead><tbody>${annotations.map((item) => html`<tr class="border-b border-border"><th class="p-3 align-top" scope="row"><div>${/^\d+$/.test(item.name) ? html`<a class="underline" href="https://preserve.lehigh.edu/node/${item.name}">${item.name}</a>` : item.name || item.id}</div><div class="text-xs font-normal text-muted-foreground">${item.id}</div></th><td class="p-3 align-top">${item.sourceType}</td><td class="p-3 align-top">${item.imageCount.toString()}</td><td class="p-3 align-top">${formatDateTime(item.createdAt)}</td><td class="p-3 align-top">${renderItemActions(item, state.itemExports.get(item.id))}</td></tr>`)}</tbody></table></div>`}
       </section>
     `);
+    renderQueue();
     bindLibraryActions();
   }
 
@@ -1175,12 +1209,14 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   const subscription = state.auth?.authenticated ? subscribeToEvents({ types: ["dev.scribe.transcription.completed", "dev.scribe.transcription.failed", "dev.scribe.annotations.created", "dev.scribe.annotations.published"] }, () => {
     void refreshAfterWorkspaceEvent();
   }) : null;
+  const queueTimer = state.auth?.authenticated ? window.setInterval(() => void refreshQueue(), 15000) : undefined;
   window.addEventListener("pagehide", () => {
     disposed = true;
     invalidatePendingAPIKeyCreation();
     modalLoadGeneration++;
     closeAPIKeyDialog({ restoreFocus: false });
     if (itemSearchTimer !== undefined) window.clearTimeout(itemSearchTimer);
+    if (queueTimer !== undefined) window.clearInterval(queueTimer);
     itemListAbortController?.abort();
     activeSingleUpload?.abort();
     activeMultiUpload?.abort();

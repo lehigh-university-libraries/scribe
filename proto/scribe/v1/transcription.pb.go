@@ -854,6 +854,8 @@ type ListTranscriptionJobsResponse struct {
 	state         protoimpl.MessageState     `protogen:"open.v1"`
 	Jobs          []*TranscriptionJobSummary `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	NextPageToken string                     `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	// Present for workspace-wide requests; counts only active transcription jobs.
+	Queue         *TranscriptionQueueSummary `protobuf:"bytes,3,opt,name=queue,proto3" json:"queue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -902,6 +904,73 @@ func (x *ListTranscriptionJobsResponse) GetNextPageToken() string {
 	return ""
 }
 
+func (x *ListTranscriptionJobsResponse) GetQueue() *TranscriptionQueueSummary {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+type TranscriptionQueueSummary struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	ItemsWithWaitingPages int64                  `protobuf:"varint,1,opt,name=items_with_waiting_pages,json=itemsWithWaitingPages,proto3" json:"items_with_waiting_pages,omitempty"`
+	WaitingPages          int64                  `protobuf:"varint,2,opt,name=waiting_pages,json=waitingPages,proto3" json:"waiting_pages,omitempty"`
+	ProcessingPages       int64                  `protobuf:"varint,3,opt,name=processing_pages,json=processingPages,proto3" json:"processing_pages,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *TranscriptionQueueSummary) Reset() {
+	*x = TranscriptionQueueSummary{}
+	mi := &file_scribe_v1_transcription_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptionQueueSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptionQueueSummary) ProtoMessage() {}
+
+func (x *TranscriptionQueueSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_scribe_v1_transcription_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptionQueueSummary.ProtoReflect.Descriptor instead.
+func (*TranscriptionQueueSummary) Descriptor() ([]byte, []int) {
+	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TranscriptionQueueSummary) GetItemsWithWaitingPages() int64 {
+	if x != nil {
+		return x.ItemsWithWaitingPages
+	}
+	return 0
+}
+
+func (x *TranscriptionQueueSummary) GetWaitingPages() int64 {
+	if x != nil {
+		return x.WaitingPages
+	}
+	return 0
+}
+
+func (x *TranscriptionQueueSummary) GetProcessingPages() int64 {
+	if x != nil {
+		return x.ProcessingPages
+	}
+	return 0
+}
+
 // StreamTranscriptionJobRequest opens a server-sent-events stream for a job.
 // The server sends a TranscriptionJob message after every segment is processed
 // and once more when the job reaches a terminal state.
@@ -914,7 +983,7 @@ type StreamTranscriptionJobRequest struct {
 
 func (x *StreamTranscriptionJobRequest) Reset() {
 	*x = StreamTranscriptionJobRequest{}
-	mi := &file_scribe_v1_transcription_proto_msgTypes[9]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -926,7 +995,7 @@ func (x *StreamTranscriptionJobRequest) String() string {
 func (*StreamTranscriptionJobRequest) ProtoMessage() {}
 
 func (x *StreamTranscriptionJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_scribe_v1_transcription_proto_msgTypes[9]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -939,7 +1008,7 @@ func (x *StreamTranscriptionJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTranscriptionJobRequest.ProtoReflect.Descriptor instead.
 func (*StreamTranscriptionJobRequest) Descriptor() ([]byte, []int) {
-	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{9}
+	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StreamTranscriptionJobRequest) GetJobId() uint64 {
@@ -958,7 +1027,7 @@ type StreamTranscriptionJobResponse struct {
 
 func (x *StreamTranscriptionJobResponse) Reset() {
 	*x = StreamTranscriptionJobResponse{}
-	mi := &file_scribe_v1_transcription_proto_msgTypes[10]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1039,7 @@ func (x *StreamTranscriptionJobResponse) String() string {
 func (*StreamTranscriptionJobResponse) ProtoMessage() {}
 
 func (x *StreamTranscriptionJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_scribe_v1_transcription_proto_msgTypes[10]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1052,7 @@ func (x *StreamTranscriptionJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTranscriptionJobResponse.ProtoReflect.Descriptor instead.
 func (*StreamTranscriptionJobResponse) Descriptor() ([]byte, []int) {
-	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{10}
+	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *StreamTranscriptionJobResponse) GetJob() *TranscriptionJob {
@@ -1002,7 +1071,7 @@ type CancelTranscriptionJobRequest struct {
 
 func (x *CancelTranscriptionJobRequest) Reset() {
 	*x = CancelTranscriptionJobRequest{}
-	mi := &file_scribe_v1_transcription_proto_msgTypes[11]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1014,7 +1083,7 @@ func (x *CancelTranscriptionJobRequest) String() string {
 func (*CancelTranscriptionJobRequest) ProtoMessage() {}
 
 func (x *CancelTranscriptionJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_scribe_v1_transcription_proto_msgTypes[11]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1027,7 +1096,7 @@ func (x *CancelTranscriptionJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTranscriptionJobRequest.ProtoReflect.Descriptor instead.
 func (*CancelTranscriptionJobRequest) Descriptor() ([]byte, []int) {
-	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{11}
+	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CancelTranscriptionJobRequest) GetJobId() uint64 {
@@ -1046,7 +1115,7 @@ type CancelTranscriptionJobResponse struct {
 
 func (x *CancelTranscriptionJobResponse) Reset() {
 	*x = CancelTranscriptionJobResponse{}
-	mi := &file_scribe_v1_transcription_proto_msgTypes[12]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1058,7 +1127,7 @@ func (x *CancelTranscriptionJobResponse) String() string {
 func (*CancelTranscriptionJobResponse) ProtoMessage() {}
 
 func (x *CancelTranscriptionJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_scribe_v1_transcription_proto_msgTypes[12]
+	mi := &file_scribe_v1_transcription_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1071,7 +1140,7 @@ func (x *CancelTranscriptionJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelTranscriptionJobResponse.ProtoReflect.Descriptor instead.
 func (*CancelTranscriptionJobResponse) Descriptor() ([]byte, []int) {
-	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{12}
+	return file_scribe_v1_transcription_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CancelTranscriptionJobResponse) GetJob() *TranscriptionJob {
@@ -1158,10 +1227,15 @@ const file_scribe_v1_transcription_proto_rawDesc = "" +
 	"\ritem_image_id\x18\x01 \x01(\x04R\vitemImageId\x12$\n" +
 	"\tpage_size\x18\x02 \x01(\rB\a\xbaH\x04*\x02\x18dR\bpageSize\x12'\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\tpageToken\"\x7f\n" +
+	"page_token\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\tpageToken\"\xbb\x01\n" +
 	"\x1dListTranscriptionJobsResponse\x126\n" +
 	"\x04jobs\x18\x01 \x03(\v2\".scribe.v1.TranscriptionJobSummaryR\x04jobs\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"B\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12:\n" +
+	"\x05queue\x18\x03 \x01(\v2$.scribe.v1.TranscriptionQueueSummaryR\x05queue\"\xa4\x01\n" +
+	"\x19TranscriptionQueueSummary\x127\n" +
+	"\x18items_with_waiting_pages\x18\x01 \x01(\x03R\x15itemsWithWaitingPages\x12#\n" +
+	"\rwaiting_pages\x18\x02 \x01(\x03R\fwaitingPages\x12)\n" +
+	"\x10processing_pages\x18\x03 \x01(\x03R\x0fprocessingPages\"B\n" +
 	"\x1dStreamTranscriptionJobRequest\x12!\n" +
 	"\x06job_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\x05jobId\"O\n" +
@@ -1211,7 +1285,7 @@ func file_scribe_v1_transcription_proto_rawDescGZIP() []byte {
 }
 
 var file_scribe_v1_transcription_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_scribe_v1_transcription_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_scribe_v1_transcription_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_scribe_v1_transcription_proto_goTypes = []any{
 	(TranscriptionJobStatus)(0),            // 0: scribe.v1.TranscriptionJobStatus
 	(TranscriptionJobAttemptOutcome)(0),    // 1: scribe.v1.TranscriptionJobAttemptOutcome
@@ -1224,10 +1298,11 @@ var file_scribe_v1_transcription_proto_goTypes = []any{
 	(*GetTranscriptionJobResponse)(nil),    // 8: scribe.v1.GetTranscriptionJobResponse
 	(*ListTranscriptionJobsRequest)(nil),   // 9: scribe.v1.ListTranscriptionJobsRequest
 	(*ListTranscriptionJobsResponse)(nil),  // 10: scribe.v1.ListTranscriptionJobsResponse
-	(*StreamTranscriptionJobRequest)(nil),  // 11: scribe.v1.StreamTranscriptionJobRequest
-	(*StreamTranscriptionJobResponse)(nil), // 12: scribe.v1.StreamTranscriptionJobResponse
-	(*CancelTranscriptionJobRequest)(nil),  // 13: scribe.v1.CancelTranscriptionJobRequest
-	(*CancelTranscriptionJobResponse)(nil), // 14: scribe.v1.CancelTranscriptionJobResponse
+	(*TranscriptionQueueSummary)(nil),      // 11: scribe.v1.TranscriptionQueueSummary
+	(*StreamTranscriptionJobRequest)(nil),  // 12: scribe.v1.StreamTranscriptionJobRequest
+	(*StreamTranscriptionJobResponse)(nil), // 13: scribe.v1.StreamTranscriptionJobResponse
+	(*CancelTranscriptionJobRequest)(nil),  // 14: scribe.v1.CancelTranscriptionJobRequest
+	(*CancelTranscriptionJobResponse)(nil), // 15: scribe.v1.CancelTranscriptionJobResponse
 }
 var file_scribe_v1_transcription_proto_depIdxs = []int32{
 	1,  // 0: scribe.v1.TranscriptionJobAttempt.outcome:type_name -> scribe.v1.TranscriptionJobAttemptOutcome
@@ -1236,23 +1311,24 @@ var file_scribe_v1_transcription_proto_depIdxs = []int32{
 	0,  // 3: scribe.v1.TranscriptionJobSummary.status:type_name -> scribe.v1.TranscriptionJobStatus
 	3,  // 4: scribe.v1.GetTranscriptionJobResponse.job:type_name -> scribe.v1.TranscriptionJob
 	4,  // 5: scribe.v1.ListTranscriptionJobsResponse.jobs:type_name -> scribe.v1.TranscriptionJobSummary
-	3,  // 6: scribe.v1.StreamTranscriptionJobResponse.job:type_name -> scribe.v1.TranscriptionJob
-	3,  // 7: scribe.v1.CancelTranscriptionJobResponse.job:type_name -> scribe.v1.TranscriptionJob
-	5,  // 8: scribe.v1.TranscriptionService.CreateTranscriptionJob:input_type -> scribe.v1.CreateTranscriptionJobRequest
-	13, // 9: scribe.v1.TranscriptionService.CancelTranscriptionJob:input_type -> scribe.v1.CancelTranscriptionJobRequest
-	7,  // 10: scribe.v1.TranscriptionService.GetTranscriptionJob:input_type -> scribe.v1.GetTranscriptionJobRequest
-	9,  // 11: scribe.v1.TranscriptionService.ListTranscriptionJobs:input_type -> scribe.v1.ListTranscriptionJobsRequest
-	11, // 12: scribe.v1.TranscriptionService.StreamTranscriptionJob:input_type -> scribe.v1.StreamTranscriptionJobRequest
-	6,  // 13: scribe.v1.TranscriptionService.CreateTranscriptionJob:output_type -> scribe.v1.CreateTranscriptionJobResponse
-	14, // 14: scribe.v1.TranscriptionService.CancelTranscriptionJob:output_type -> scribe.v1.CancelTranscriptionJobResponse
-	8,  // 15: scribe.v1.TranscriptionService.GetTranscriptionJob:output_type -> scribe.v1.GetTranscriptionJobResponse
-	10, // 16: scribe.v1.TranscriptionService.ListTranscriptionJobs:output_type -> scribe.v1.ListTranscriptionJobsResponse
-	12, // 17: scribe.v1.TranscriptionService.StreamTranscriptionJob:output_type -> scribe.v1.StreamTranscriptionJobResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	11, // 6: scribe.v1.ListTranscriptionJobsResponse.queue:type_name -> scribe.v1.TranscriptionQueueSummary
+	3,  // 7: scribe.v1.StreamTranscriptionJobResponse.job:type_name -> scribe.v1.TranscriptionJob
+	3,  // 8: scribe.v1.CancelTranscriptionJobResponse.job:type_name -> scribe.v1.TranscriptionJob
+	5,  // 9: scribe.v1.TranscriptionService.CreateTranscriptionJob:input_type -> scribe.v1.CreateTranscriptionJobRequest
+	14, // 10: scribe.v1.TranscriptionService.CancelTranscriptionJob:input_type -> scribe.v1.CancelTranscriptionJobRequest
+	7,  // 11: scribe.v1.TranscriptionService.GetTranscriptionJob:input_type -> scribe.v1.GetTranscriptionJobRequest
+	9,  // 12: scribe.v1.TranscriptionService.ListTranscriptionJobs:input_type -> scribe.v1.ListTranscriptionJobsRequest
+	12, // 13: scribe.v1.TranscriptionService.StreamTranscriptionJob:input_type -> scribe.v1.StreamTranscriptionJobRequest
+	6,  // 14: scribe.v1.TranscriptionService.CreateTranscriptionJob:output_type -> scribe.v1.CreateTranscriptionJobResponse
+	15, // 15: scribe.v1.TranscriptionService.CancelTranscriptionJob:output_type -> scribe.v1.CancelTranscriptionJobResponse
+	8,  // 16: scribe.v1.TranscriptionService.GetTranscriptionJob:output_type -> scribe.v1.GetTranscriptionJobResponse
+	10, // 17: scribe.v1.TranscriptionService.ListTranscriptionJobs:output_type -> scribe.v1.ListTranscriptionJobsResponse
+	13, // 18: scribe.v1.TranscriptionService.StreamTranscriptionJob:output_type -> scribe.v1.StreamTranscriptionJobResponse
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_scribe_v1_transcription_proto_init() }
@@ -1266,7 +1342,7 @@ func file_scribe_v1_transcription_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_scribe_v1_transcription_proto_rawDesc), len(file_scribe_v1_transcription_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

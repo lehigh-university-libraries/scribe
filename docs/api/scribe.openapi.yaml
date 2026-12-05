@@ -4255,6 +4255,10 @@ components:
         nextPageToken:
           type: string
           title: next_page_token
+        queue:
+          title: queue
+          description: Present for workspace-wide requests; counts only active transcription jobs.
+          $ref: '#/components/schemas/scribe.v1.TranscriptionQueueSummary'
       title: ListTranscriptionJobsResponse
       additionalProperties: false
     scribe.v1.ListWebhooksRequest:
@@ -5541,6 +5545,29 @@ components:
         TranscriptionJobSummary is the bounded list projection. Per-segment
          annotation payloads and attempt history are available from GetTranscriptionJob
          and the stream, but are deliberately excluded from list responses.
+    scribe.v1.TranscriptionQueueSummary:
+      type: object
+      properties:
+        itemsWithWaitingPages:
+          type:
+            - integer
+            - string
+          title: items_with_waiting_pages
+          format: int64
+        waitingPages:
+          type:
+            - integer
+            - string
+          title: waiting_pages
+          format: int64
+        processingPages:
+          type:
+            - integer
+            - string
+          title: processing_pages
+          format: int64
+      title: TranscriptionQueueSummary
+      additionalProperties: false
     scribe.v1.UpdateContextRequest:
       type: object
       properties:

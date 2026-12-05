@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	dbgen "github.com/lehigh-university-libraries/scribe/internal/db"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
 )
 
@@ -32,6 +33,39 @@ func TestClaimableQueueSnapshotUsesWorkerEligibilityAndDatabaseAge(t *testing.T)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
+	queue, err := jobStore.WorkspaceQueueSummary(ctx, workspaceID)
+	if err != nil || queue.ItemsWithWaitingPages != 1 || queue.WaitingPages != 1 || queue.ProcessingPages != 0 {
+		t.Fatalf("workspace queue with pending page = %+v, %v", queue, err)
+	}
+	var itemID string
+	if err := databasePool.QueryRowContext(ctx, `SELECT item_id FROM item_images WHERE id = ?`, imageID).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	secondCanvas := canvasURI + "-2"
+	secondImage, err := store.NewItemStore(databasePool).AddImage(ctx, dbgen.CreateItemImageParams{
+		ItemID: itemID, Sequence: 1, ImageURL: "https://source.example/image/" + suffix + "-2.jpg", CanvasURI: secondCanvas, Width: 10000, Height: 10000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.NewAnnotationStore(databasePool).SavePage(ctx, canonicalTestPage(t, workspaceID, secondImage.ID, secondCanvas, "queued"), 0); err != nil {
+		t.Fatal(err)
+	}
+	secondJobID, err := jobStore.Create(ctx, secondImage.ID, processingContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err = jobStore.WorkspaceQueueSummary(ctx, workspaceID)
+	if err != nil || queue.ItemsWithWaitingPages != 1 || queue.WaitingPages != 2 || queue.ProcessingPages != 0 {
+		t.Fatalf("workspace queue with two pages on one item = %+v, %v", queue, err)
+	}
+	if _, err := databasePool.ExecContext(ctx, `DELETE FROM transcription_jobs WHERE id = ?`, secondJobID); err != nil {
+		t.Fatal(err)
+	}
+	otherQueue, err := jobStore.WorkspaceQueueSummary(ctx, 0)
+	if err != nil || otherQueue.ItemsWithWaitingPages != 0 || otherQueue.WaitingPages != 0 || otherQueue.ProcessingPages != 0 {
+		t.Fatalf("other workspace queue = %+v, %v", otherQueue, err)
+	}
 	if _, err := databasePool.ExecContext(ctx, `UPDATE transcription_jobs SET created_at = CURRENT_TIMESTAMP() - INTERVAL 2 MINUTE WHERE id = ?`, jobID); err != nil {
 		t.Fatalf("age queued job: %v", err)
 	}
@@ -47,6 +81,10 @@ func TestClaimableQueueSnapshotUsesWorkerEligibilityAndDatabaseAge(t *testing.T)
 	claimed, err := jobStore.ClaimPendingByID(ctx, jobID)
 	if err != nil || claimed == nil {
 		t.Fatalf("ClaimPendingByID = %+v, %v", claimed, err)
+	}
+	queue, err = jobStore.WorkspaceQueueSummary(ctx, workspaceID)
+	if err != nil || queue.ItemsWithWaitingPages != 0 || queue.WaitingPages != 0 || queue.ProcessingPages != 1 {
+		t.Fatalf("workspace queue with processing page = %+v, %v", queue, err)
 	}
 	snapshot, err = jobStore.ClaimableQueueSnapshot(ctx)
 	if err != nil {

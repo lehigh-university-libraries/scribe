@@ -151,10 +151,22 @@ func (h *Handler) ListTranscriptionJobs(
 	for _, j := range page.Jobs {
 		protoJobs = append(protoJobs, storeJobSummaryToProto(j))
 	}
-	return &scribev1.ListTranscriptionJobsResponse{
+	response := &scribev1.ListTranscriptionJobsResponse{
 		Jobs:          protoJobs,
 		NextPageToken: nextPageToken,
-	}, nil
+	}
+	if itemImageID == 0 {
+		queue, err := h.transcriptionJobs.WorkspaceQueueSummary(ctx, workspaceID)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "read transcription queue")
+		}
+		response.Queue = &scribev1.TranscriptionQueueSummary{
+			ItemsWithWaitingPages: queue.ItemsWithWaitingPages,
+			WaitingPages:          queue.WaitingPages,
+			ProcessingPages:       queue.ProcessingPages,
+		}
+	}
+	return response, nil
 }
 
 // StreamTranscriptionJob sends a TranscriptionJob message every time the job
