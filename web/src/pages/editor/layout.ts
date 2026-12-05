@@ -9,7 +9,7 @@ export function renderEditorLayout(app: HTMLElement): void {
           <nav class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <button id="home-nav" class="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-xs transition hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50">Home</button>
             <label for="reprocess-context" class="sr-only">Processing context for reprocessing</label>
-            <select id="reprocess-context" aria-label="Processing context for reprocessing" title="Choose a document type, transcription model, and line segmentation method. Page regions uses layout detection before finding lines." class="h-9 max-w-96 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs" disabled>
+            <select id="reprocess-context" aria-label="Processing context for reprocessing" title="Choose a document type, transcription model, and line segmentation method. Page regions uses layout detection before finding lines." class="h-9 max-w-56 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs" disabled>
               <option value="0">Current context</option>
             </select>
             <button id="reprocess-nav" class="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-xs transition hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Re-segment the whole page and transcribe every line again with the selected context. Pending edits are saved first.">Reprocess page</button>
