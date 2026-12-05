@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"reflect"
@@ -903,5 +904,37 @@ func TestLineConcurrencySupportsUnvalidatedConfig(t *testing.T) {
 		if got := (LLMConfig{LineTranscribeConcurrency: value}).LineConcurrency(); got != want {
 			t.Fatalf("value %d: concurrency %d, want %d", value, got, want)
 		}
+	}
+}
+
+func TestLoadBoundsFullPageGeminiOutputBudget(t *testing.T) {
+	original := embeddedDefaults
+	t.Cleanup(func() { embeddedDefaults = original })
+	for _, test := range []struct {
+		limit int
+		valid bool
+	}{{1024, true}, {2048, true}, {8192, true}, {16384, true}, {0, false}, {16385, false}} {
+		t.Run(fmt.Sprint(test.limit), func(t *testing.T) {
+			var document map[string]any
+			if err := yaml.Unmarshal(original, &document); err != nil {
+				t.Fatal(err)
+			}
+			llm := document["llm"].(map[string]any)
+			gemini := llm["gemini"].(map[string]any)
+			limits := gemini["output_token_limits"].(map[string]any)
+			limits["gemini-3.1-pro-preview"] = test.limit
+			var err error
+			embeddedDefaults, err = yaml.Marshal(document)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load()
+			if (err == nil) != test.valid {
+				t.Fatalf("limit=%d err=%v", test.limit, err)
+			}
+			if test.valid && cfg.LLM.Gemini.OutputTokenLimits["gemini-3.1-pro-preview"] != test.limit {
+				t.Fatal("budget not loaded")
+			}
+		})
 	}
 }

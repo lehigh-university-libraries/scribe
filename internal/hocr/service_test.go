@@ -617,3 +617,16 @@ func TestSegmentImageWithContextAppliesOnlyLetterSpreadLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestPageTranscriptionTaskKeepsContextPolicyAndReplacesPlainTextFormat(t *testing.T) {
+	temperature := 0.2
+	ctx := WithTranscriptionOptions(context.Background(), "Include stamps.", &temperature)
+	ctx = WithTranscriptionTask(ctx, "Return JSON line assignments.")
+	prompt := promptFromContext(ctx, defaultTranscriptionPrompt)
+	if !strings.Contains(prompt, "Include stamps.") || !strings.Contains(prompt, "Return JSON line assignments.") || strings.Contains(prompt, "Return ONLY the transcribed text") {
+		t.Fatalf("conflicting page prompt: %s", prompt)
+	}
+	if temperatureFromContext(ctx) != temperature {
+		t.Fatal("sampling option lost")
+	}
+}

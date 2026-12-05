@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/hocr"
 	"github.com/lehigh-university-libraries/scribe/internal/iiif"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
@@ -291,81 +290,7 @@ func (h *Handler) enrichSingleAnnotationInWorkspace(
 // Finer-granularity words remain in the draft and are reconciled from the
 // changed line text by SaveAnnotationPage, avoiding duplicate provider calls.
 func (h *Handler) enrichAnnotationPage(ctx context.Context, itemImageID uint64, pageJSON string, pctx store.Context) (string, error) {
-	return enrichAnnotationPageWithLimit(ctx, pageJSON, pctx, config.Get().Config.Processing.MaxPageEnrichmentLines, func(callCtx context.Context, annotationJSON string, callContext store.Context) (string, error) {
-		return h.enrichSingleAnnotation(callCtx, itemImageID, annotationJSON, callContext)
-	})
-}
-
-func enrichAnnotationPageWith(
-	ctx context.Context,
-	pageJSON string,
-	pctx store.Context,
-	enrich func(context.Context, string, store.Context) (string, error),
-) (string, error) {
-	return enrichAnnotationPageWithLimit(ctx, pageJSON, pctx, config.DefaultMaxPageEnrichmentLines, enrich)
-}
-
-func enrichAnnotationPageWithLimit(
-	ctx context.Context,
-	pageJSON string,
-	pctx store.Context,
-	maxLines int,
-	enrich func(context.Context, string, store.Context) (string, error),
-) (string, error) {
-	var page map[string]any
-	if err := iiif.DecodeJSON([]byte(pageJSON), &page); err != nil {
-		return "", fmt.Errorf("%w: annotation_json must contain an AnnotationPage", errInvalidAnnotationEnrichmentInput)
-	}
-	rawItems, ok := page["items"].([]any)
-	if !ok {
-		return "", fmt.Errorf("%w: annotation page items must be an array", errInvalidAnnotationEnrichmentInput)
-	}
-	if maxLines < 1 {
-		maxLines = config.DefaultMaxPageEnrichmentLines
-	}
-	lineCount := 0
-	for i, item := range rawItems {
-		anno, ok := item.(map[string]any)
-		if !ok {
-			return "", fmt.Errorf("%w: annotation page item %d must be an object", errInvalidAnnotationEnrichmentInput, i)
-		}
-		if strings.EqualFold(strings.TrimSpace(annStringValue(anno, "textGranularity")), "line") {
-			lineCount++
-			if lineCount > maxLines {
-				return "", fmt.Errorf("%w: annotation page contains %d or more lines; page enrichment limit is %d", errInvalidAnnotationEnrichmentInput, lineCount, maxLines)
-			}
-		}
-	}
-	enrichedItems := make([]any, len(rawItems))
-	for i, item := range rawItems {
-		anno, ok := item.(map[string]any)
-		if !ok {
-			return "", fmt.Errorf("annotation page item %d must be an object", i)
-		}
-		if !strings.EqualFold(strings.TrimSpace(annStringValue(anno, "textGranularity")), "line") {
-			enrichedItems[i] = anno
-			continue
-		}
-		b, err := json.Marshal(anno)
-		if err != nil {
-			return "", fmt.Errorf("encode annotation page item %d: %w", i, err)
-		}
-		enriched, err := enrich(ctx, string(b), pctx)
-		if err != nil {
-			return "", fmt.Errorf("enrich annotation page item %d: %w", i, err)
-		}
-		var enrichedAnno map[string]any
-		if err := iiif.DecodeJSON([]byte(enriched), &enrichedAnno); err != nil {
-			return "", fmt.Errorf("decode enriched annotation page item %d: %w", i, err)
-		}
-		enrichedItems[i] = enrichedAnno
-	}
-	page["items"] = enrichedItems
-	b, err := json.Marshal(page)
-	if err != nil {
-		return "", fmt.Errorf("encode enriched annotation page: %w", err)
-	}
-	return string(b), nil
+	return h.enrichPageWithAssignments(ctx, itemImageID, pageJSON, pctx)
 }
 
 // extractFragment returns the xywh fragment value from an annotation target selector.

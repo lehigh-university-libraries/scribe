@@ -31,6 +31,7 @@ type testTenantIdentity struct {
 }
 
 type imageOnlyWorkerOCR struct {
+	response             string
 	segmentCalls         int
 	transcriptionCalls   int
 	failNextSegmentation bool
@@ -69,7 +70,10 @@ func (*imageOnlyWorkerOCR) StoreUploadedImage(context.Context, string, []byte) (
 
 func (f *imageOnlyWorkerOCR) TranscribeImageFileWithContext(context.Context, string, string, string) (string, error) {
 	f.transcriptionCalls++
-	return "final corrected text", nil
+	if f.response != "" {
+		return f.response, nil
+	}
+	return `{"lines":[{"id":1,"text":"final corrected text"}]}`, nil
 }
 
 // newTenantScopedServer exercises the generated Connect transport while

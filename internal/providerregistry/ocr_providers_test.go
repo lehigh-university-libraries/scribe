@@ -2,8 +2,10 @@ package providerregistry
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
@@ -20,7 +22,14 @@ func TestConfiguredOCRProvidersUseApprovedModelsAndWorkspaceKeys(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if id == "mistral-ocr" {
-					_, _ = w.Write([]byte(`{"model":"registered","pages":[{"markdown":"checked"}]}`))
+					var payload struct {
+						Prompt string         `json:"document_annotation_prompt"`
+						Format map[string]any `json:"document_annotation_format"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || !strings.Contains(payload.Prompt, "transcribe") || payload.Format["type"] != "json_schema" {
+						t.Errorf("invalid structured OCR request: %+v %v", payload, err)
+					}
+					_, _ = w.Write([]byte(`{"model":"registered","document_annotation":"{\"text\":\"checked\"}","usage_info":{"pages_processed":1}}`))
 				} else {
 					_, _ = w.Write([]byte(`{"model":"registered","choices":[{"message":{"content":"checked"}}]}`))
 				}

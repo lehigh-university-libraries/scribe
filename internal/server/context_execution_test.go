@@ -232,13 +232,21 @@ func TestForegroundAndBackgroundExecutePersistedGemini3ContextWithModelDefaultSa
 		}
 		_, hasTemperature := payload.GenerationConfig["temperature"]
 		wireTemperatures = append(wireTemperatures, hasTemperature)
+		text := "normalized transcription"
+		if bytes.Contains(body, []byte("Line boxes:")) {
+			text = `{"lines":[{"id":1,"text":"normalized transcription"}]}`
+		}
+		encodedText, err := json.Marshal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     make(http.Header),
-			Body: io.NopCloser(strings.NewReader(`{
+			Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{
 				"modelVersion":"gemini-3.5-flash",
-				"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"normalized transcription"}]}}]
-			}`)),
+				"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":%s}]}}]
+			}`, encodedText))),
 			Request: request,
 		}, nil
 	})}

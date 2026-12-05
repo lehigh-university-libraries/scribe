@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/lehigh-university-libraries/scribe/internal/auth"
+	"github.com/lehigh-university-libraries/scribe/internal/config"
 	dbstore "github.com/lehigh-university-libraries/scribe/internal/db"
 	"github.com/lehigh-university-libraries/scribe/internal/iiif"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
@@ -26,91 +27,18 @@ func (*blankTranscriptionOCR) TranscribeImageFileWithContext(context.Context, st
 	return " \n\t", nil
 }
 
-func TestEnrichAnnotationPageIsAtomicAndPreservesPageProperties(t *testing.T) {
-	pageJSON := `{
-  "@context":["http://iiif.io/api/presentation/3/context.json",{"custom":"https://example.test/custom#"}],
-  "id":"https://scribe.test/presentation/v3/item-image-7/canvas/page-1/annotations",
-  "type":"AnnotationPage",
-  "label":{"en":["OCR corrections"]},
-  "custom:workflow":{"state":"review"},
-  "items":[{"id":"one","type":"Annotation","textGranularity":"line"},{"id":"two","type":"Annotation","textGranularity":"line"}]
-}`
-
-	call := 0
-	enrich := func(_ context.Context, raw string, _ store.Context) (string, error) {
-		call++
-		if call == 2 {
-			return "", fmt.Errorf("provider failed")
-		}
-		var annotation map[string]any
-		if err := json.Unmarshal([]byte(raw), &annotation); err != nil {
-			return "", err
-		}
-		annotation["body"] = []any{map[string]any{"type": "TextualBody", "value": "changed"}}
-		encoded, err := json.Marshal(annotation)
-		return string(encoded), err
-	}
-
-	if enriched, err := enrichAnnotationPageWith(context.Background(), pageJSON, store.Context{}, enrich); err == nil || enriched != "" {
-		t.Fatalf("partial page result = %q, %v; want an atomic failure", enriched, err)
-	}
-
-	enriched, err := enrichAnnotationPageWith(context.Background(), pageJSON, store.Context{}, func(_ context.Context, raw string, _ store.Context) (string, error) {
-		return raw, nil
-	})
-	if err != nil {
-		t.Fatalf("enrichAnnotationPageWith: %v", err)
-	}
-	var page map[string]any
-	if err := json.Unmarshal([]byte(enriched), &page); err != nil {
-		t.Fatalf("decode enriched page: %v", err)
-	}
-	label, _ := page["label"].(map[string]any)
-	workflow, _ := page["custom:workflow"].(map[string]any)
-	contexts, _ := page["@context"].([]any)
-	if label == nil || workflow["state"] != "review" || len(contexts) != 2 {
-		t.Fatalf("page properties were not preserved: %#v", page)
-	}
-
-	nonLinePage := `{"type":"AnnotationPage","items":[{"id":"line","type":"Annotation","textGranularity":"line"},{"id":"word","type":"Annotation","textGranularity":"word","custom":"preserve"},{"id":"page","type":"Annotation","textGranularity":"page"}]}`
-	calls := 0
-	enriched, err = enrichAnnotationPageWith(context.Background(), nonLinePage, store.Context{}, func(_ context.Context, raw string, _ store.Context) (string, error) {
-		calls++
-		return raw, nil
-	})
-	if err != nil {
-		t.Fatalf("line-only enrichAnnotationPageWith: %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("page enrichment provider calls = %d, want one line only", calls)
-	}
-	var lineOnly map[string]any
-	if err := iiif.DecodeJSON([]byte(enriched), &lineOnly); err != nil {
-		t.Fatal(err)
-	}
-	items := lineOnly["items"].([]any)
-	if items[1].(map[string]any)["custom"] != "preserve" || annStringValue(items[2].(map[string]any), "textGranularity") != "page" {
-		t.Fatalf("non-line annotations changed: %#v", items)
-	}
-}
-
 func TestEnrichAnnotationPageRejectsFanoutBeforeProviderCall(t *testing.T) {
-	page := `{"type":"AnnotationPage","items":[
-    {"id":"line-1","type":"Annotation","textGranularity":"line"},
-    {"id":"word-1","type":"Annotation","textGranularity":"word"},
-    {"id":"line-2","type":"Annotation","textGranularity":"line"},
-    {"id":"line-3","type":"Annotation","textGranularity":"line"}
-  ]}`
-	calls := 0
-	result, err := enrichAnnotationPageWithLimit(context.Background(), page, store.Context{}, 2, func(_ context.Context, raw string, _ store.Context) (string, error) {
-		calls++
-		return raw, nil
-	})
-	if err == nil || result != "" {
-		t.Fatalf("fanout result/error = %q/%v, want atomic rejection", result, err)
-	}
-	if calls != 0 {
-		t.Fatalf("provider calls before fanout rejection = %d, want 0", calls)
+	original := config.Get()
+	configured := original
+	configured.Config.Processing.MaxPageEnrichmentLines = 1
+	config.Init(configured)
+	t.Cleanup(func() { config.Init(original) })
+	_, items := pageTranscriptionFixture()
+	payload, _ := json.Marshal(map[string]any{"items": items})
+	// A nil store/provider would panic if the limit did not run first.
+	_, err := (&Handler{}).enrichAnnotationPage(context.Background(), 7, string(payload), store.Context{})
+	if !errors.Is(err, errInvalidAnnotationEnrichmentInput) {
+		t.Fatalf("limit: %v", err)
 	}
 }
 
@@ -207,7 +135,7 @@ func TestExternalCanvasResolutionDuringEnrichmentIsTenantScoped(t *testing.T) {
 	workspaceB, userB := createServerTestWorkspace(t, database)
 	imageB := createServerTestItemImage(t, database, workspaceB, userB, sharedCanvas)
 
-	fakeOCR := &imageOnlyWorkerOCR{}
+	fakeOCR := &imageOnlyWorkerOCR{response: "final corrected text"}
 	h := &Handler{
 		items:   store.NewItemStore(database),
 		ocrRuns: store.NewOCRRunStore(database),

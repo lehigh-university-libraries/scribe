@@ -27,6 +27,10 @@ func (f *checkpointOCR) TranscribeImageFileWithContext(ctx context.Context, _, _
 }
 
 func checkpointJob(t *testing.T, ocr *checkpointOCR, concurrency, lineCount int) (*Handler, uint64) {
+	return checkpointJobWithProvider(t, ocr, concurrency, lineCount, "ollama", "glm-ocr:bf16")
+}
+
+func checkpointJobWithProvider(t *testing.T, ocr *checkpointOCR, concurrency, lineCount int, provider, model string) (*Handler, uint64) {
 	t.Helper()
 	database := openTestDB(t)
 	ctx := context.Background()
@@ -35,7 +39,7 @@ func checkpointJob(t *testing.T, ocr *checkpointOCR, concurrency, lineCount int)
 	image := createServerTestItemImage(t, database, workspace, user, canvas)
 	processing, err := store.NewContextStore(database).Create(ctx, store.Context{
 		UserID: &user, WorkspaceID: &workspace, Name: uniqueName("checkpoint"),
-		SegmentationModel: "kraken", TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16",
+		SegmentationModel: "kraken", TranscriptionProvider: provider, TranscriptionModel: model,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -102,14 +106,14 @@ func claimCheckpointTestJob(t *testing.T, jobs *store.TranscriptionJobStore, ima
 	return job
 }
 
-func TestQueuedTranscriptionCallsRunConcurrently(t *testing.T) {
+func TestQueuedTranscriptionUsesOnePageRequest(t *testing.T) {
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
 	ocr := &checkpointOCR{transcribe: func(ctx context.Context, _ int) (string, error) {
 		entered <- struct{}{}
 		select {
 		case <-release:
-			return "concurrent result", nil
+			return `{"lines":[{"id":1,"text":"one"},{"id":2,"text":"two"},{"id":3,"text":"three"}]}`, nil
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
@@ -120,9 +124,8 @@ func TestQueuedTranscriptionCallsRunConcurrently(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.processQueuedTranscriptionJob(ctx, id) }()
 	awaitCheckpointCall(t, entered)
-	awaitCheckpointCall(t, entered) // Cannot happen while the first call is blocked in a serial implementation.
-	if ocr.calls.Load() != 2 {
-		t.Fatal("processing quota allowed more than two concurrent calls")
+	if ocr.calls.Load() != 1 {
+		t.Fatal("page must use one provider request")
 	}
 	close(release)
 	if err := <-done; err != nil {
@@ -132,7 +135,7 @@ func TestQueuedTranscriptionCallsRunConcurrently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Status != store.TranscriptionJobStatusCompleted || job.CompletedSegments != 3 || ocr.calls.Load() != 3 {
+	if job.Status != store.TranscriptionJobStatusCompleted || job.CompletedSegments != 3 || ocr.calls.Load() != 1 {
 		t.Fatalf("job = %+v; calls = %d", job, ocr.calls.Load())
 	}
 }
@@ -140,12 +143,12 @@ func TestQueuedTranscriptionCallsRunConcurrently(t *testing.T) {
 func TestQueuedTranscriptionResumesAfterCancellation(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	ocr := &checkpointOCR{transcribe: func(ctx context.Context, call int) (string, error) {
-		if call == 2 {
+		if call == 1 {
 			entered <- struct{}{}
 			<-ctx.Done()
 			return "", ctx.Err()
 		}
-		return "checkpoint result", nil
+		return `{"lines":[{"id":1,"text":"checkpoint result"},{"id":2,"text":"checkpoint result"}]}`, nil
 	}}
 	h, id := checkpointJob(t, ocr, 1, 0)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -169,7 +172,7 @@ func TestQueuedTranscriptionResumesAfterCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 {
+	if len(results) != 0 {
 		t.Fatalf("checkpoint successes = %d", len(results))
 	}
 	if strings.Contains(checkpoint, "checkpoint result") {
@@ -194,8 +197,8 @@ func TestQueuedTranscriptionResumesAfterCancellation(t *testing.T) {
 	if err := h.processQueuedTranscriptionJob(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
-	if ocr.calls.Load() != 3 {
-		t.Fatalf("provider calls = %d, want 3 (saved line must not repeat)", ocr.calls.Load())
+	if ocr.calls.Load() != 2 {
+		t.Fatalf("provider calls = %d, want 2 (canceled page request retried)", ocr.calls.Load())
 	}
 	if ocr.segmentationCalls != 1 {
 		t.Fatalf("segmentation calls = %d, want one across retries", ocr.segmentationCalls)
@@ -340,7 +343,6 @@ func TestQueuedTranscriptionDeadlineJoinsProviderCalls(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.processQueuedTranscriptionJob(ctx, id) }()
 	awaitCheckpointCall(t, entered)
-	awaitCheckpointCall(t, entered)
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -357,7 +359,9 @@ func TestQueuedTranscriptionDeadlineJoinsProviderCalls(t *testing.T) {
 func TestCorruptCheckpointFallsBackToCanonicalPage(t *testing.T) {
 	for _, payload := range []string{"broken json", "null", `{"page":null}`, `{"items":null}`} {
 		t.Run(payload, func(t *testing.T) {
-			ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) { return "fresh result", nil }}
+			ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) {
+				return `{"lines":[{"id":1,"text":"fresh result"},{"id":2,"text":"fresh result"}]}`, nil
+			}}
 			h, id := checkpointJob(t, ocr, 2, 2)
 			ctx := context.Background()
 			job, err := h.transcriptionJobs.ClaimPendingByID(ctx, id)
@@ -374,7 +378,7 @@ func TestCorruptCheckpointFallsBackToCanonicalPage(t *testing.T) {
 			if err := h.processClaimedTranscriptionJob(ctx, job); err != nil {
 				t.Fatal(err)
 			}
-			if ocr.calls.Load() != 2 {
+			if ocr.calls.Load() != 1 {
 				t.Fatalf("calls = %d, want fresh canonical transcription", ocr.calls.Load())
 			}
 			assertNoCheckpointRows(t, id)
@@ -520,57 +524,10 @@ func TestSchedulingDoesNotReserveUnusedCapacity(t *testing.T) {
 	}
 }
 
-func TestCurrentLineRemainsSetWhileAnotherCallRuns(t *testing.T) {
-	entered := make(chan struct{}, 2)
-	first := make(chan struct{})
-	second := make(chan struct{})
-	ocr := &checkpointOCR{transcribe: func(ctx context.Context, call int) (string, error) {
-		entered <- struct{}{}
-		release := first
-		if call == 2 {
-			release = second
-		}
-		select {
-		case <-release:
-			return "finished line", nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}}
-	h, id := checkpointJob(t, ocr, 2, 2)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- h.processQueuedTranscriptionJob(ctx, id) }()
-	awaitCheckpointCall(t, entered)
-	awaitCheckpointCall(t, entered)
-	close(first)
-	for {
-		job, err := h.transcriptionJobs.Get(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if job.CompletedSegments == 1 {
-			if job.CurrentAnnotationID == "" {
-				t.Fatal("active line disappeared when another line completed")
-			}
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("first line did not finish")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	close(second)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	assertNoCheckpointRows(t, id)
-}
-
 func TestCorruptLineCheckpointFallsBackToCanonicalPage(t *testing.T) {
-	ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) { return "fresh", nil }}
+	ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) {
+		return `{"lines":[{"id":1,"text":"fresh"},{"id":2,"text":"fresh"}]}`, nil
+	}}
 	h, id := checkpointJob(t, ocr, 2, 2)
 	ctx := context.Background()
 	job, err := h.transcriptionJobs.ClaimPendingByID(ctx, id)
@@ -594,7 +551,7 @@ func TestCorruptLineCheckpointFallsBackToCanonicalPage(t *testing.T) {
 	if err := h.processClaimedTranscriptionJob(ctx, job); err != nil {
 		t.Fatal(err)
 	}
-	if ocr.calls.Load() != 2 {
+	if ocr.calls.Load() != 1 {
 		t.Fatalf("calls = %d", ocr.calls.Load())
 	}
 	assertNoCheckpointRows(t, id)
@@ -606,7 +563,9 @@ func TestQueuedTranscriptionZeroConcurrencyDefaults(t *testing.T) {
 	configured.Config.LLM.LineTranscribeConcurrency = 0
 	config.Init(configured)
 	t.Cleanup(func() { config.Init(previous) })
-	ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) { return "defaulted", nil }}
+	ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) {
+		return `{"lines":[{"id":1,"text":"defaulted"},{"id":2,"text":"defaulted"}]}`, nil
+	}}
 	h, id := checkpointJob(t, ocr, 2, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

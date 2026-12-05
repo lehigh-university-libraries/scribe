@@ -112,7 +112,7 @@ func TestGeminiClientFailsTruncatedLineWithoutRetry(t *testing.T) {
 	if _, ok := configurations[0]["temperature"]; ok {
 		t.Fatal("temperature retained")
 	}
-	if configurations[0]["maxOutputTokens"] != float64(1024) {
+	if configurations[0]["maxOutputTokens"] != float64(16384) {
 		t.Fatal("token limit missing")
 	}
 }

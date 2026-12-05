@@ -51,3 +51,33 @@ For practical workflows, see [use processing contexts](../getting-started/using-
 For catalog extensions, see [add a transcription model](../development/adding-transcription-model.md),
 [add a segmentation model](../development/adding-segmentation-model.md), and
 [add a system context](../development/adding-system-context.md).
+
+## Page transcription and diplomatic prompts
+
+All instruction-following transcription models send one full-page image plus a compact list of the
+existing line IDs and pixel boxes. The response contains only line IDs and
+text; Scribe retains the canonical geometry, hierarchy, language and extension
+properties. The same path serves whole-page enrichment. A request to enrich a
+single selected line still sends its crop. Mistral uses structured document annotations in one OCR request. Native Kraken retains its full-page OCR path.
+
+The shared task asks for visible text without modernizing character forms,
+correcting spelling, adding unwritten diacritics, or completing familiar text
+from memory. Partly illegible text uses `[?]`. An entirely unreadable line is
+empty in a page response; its existing canonical subtree is preserved. A missing,
+duplicate or unknown line ID, missing text field, malformed JSON, or returned
+geometry rejects the page response before any result is applied. There is no
+automatic per-line fallback that would multiply provider calls after a bad
+page response.
+
+Context instructions still control collection-specific inclusion conventions.
+The defaults do not globally exclude stamps, marginalia, library marks or
+struck-through text. Inclusion and paragraph-joining rules belong to each
+collection's transcription policy. Scribe keeps
+text associated with its detected physical lines instead of joining paragraphs.
+
+Gemini's default output ceiling is 16,384 tokens rather than the old per-line
+1,024-token budget. A higher ceiling permits complete pages; it does not force
+the model to generate that many tokens. Exact cost depends on image resolution,
+prompt, output, thinking and retries. Compare billed usage and correction accuracy
+on the same checked pages before claiming a measured saving. The model's internal
+image resizing can still reduce tiny-text accuracy on dense pages.

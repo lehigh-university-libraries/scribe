@@ -49,18 +49,14 @@ type scriptedLineOCR struct {
 	failures           map[int]error
 }
 
-func (f *scriptedLineOCR) TranscribeImageFileWithContext(_ context.Context, imagePath, _, _ string) (string, error) {
+func (f *scriptedLineOCR) TranscribeImageFileWithContext(_ context.Context, _, _, _ string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.transcriptionCalls++
-	line := 1
-	if strings.HasSuffix(imagePath, "-30") {
-		line = 2
-	}
-	if err := f.failures[line]; err != nil {
+	if err := f.failures[1]; err != nil {
 		return "", err
 	}
-	return "transcribed first line", nil
+	return `{"lines":[{"id":1,"text":"transcribed first line"},{"id":2,"text":""}]}`, nil
 }
 
 func TestTranscriptionLeaseHeartbeatStopCancelsAndJoinsRenewal(t *testing.T) {
@@ -327,17 +323,6 @@ func TestTranscriptionJobCommitsSuccessfulLinesWhenOneCropIsUnreadable(t *testin
 	testTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFails(t, hocr.ErrNoTranscription)
 }
 
-func TestTranscriptionJobCommitsSuccessfulLinesWhenLaterProviderCallIsRetryable(t *testing.T) {
-	testTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFails(
-		t,
-		fmt.Errorf("scripted transient provider failure: %w", hocr.ErrRetryableProviderRequest),
-	)
-}
-
-func TestTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFailureIsUnclassified(t *testing.T) {
-	testTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFails(t, errors.New("scripted region failure"))
-}
-
 func testTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFails(t *testing.T, segmentErr error) {
 	t.Helper()
 	database := openTestDB(t)
@@ -442,8 +427,8 @@ func testTranscriptionJobCommitsSuccessfulLinesWhenLaterSegmentFails(t *testing.
 	if len(completed.Attempts) != 1 || completed.Attempts[0].Outcome != store.TranscriptionAttemptCompleted {
 		t.Fatalf("partial transcription attempts = %+v", completed.Attempts)
 	}
-	if ocr.transcriptionCalls != 2 {
-		t.Fatalf("transcription calls = %d; want each line exactly once", ocr.transcriptionCalls)
+	if ocr.transcriptionCalls != 1 {
+		t.Fatalf("transcription calls = %d; want one page request", ocr.transcriptionCalls)
 	}
 	provenance, err := ocrRuns.GetByItemImageID(ctx, image.ID)
 	if err != nil {
@@ -563,14 +548,14 @@ func TestTranscriptionJobRetriesWhenEverySegmentHasTransientFailure(t *testing.T
 		t.Fatalf("reload transcription job: %v", err)
 	}
 	if pending.Status != store.TranscriptionJobStatusPending || pending.AttemptCount != 1 ||
-		pending.TotalSegments != 2 || pending.CompletedSegments != 0 || pending.FailedSegments != 2 {
+		pending.TotalSegments != 2 || pending.CompletedSegments != 0 || pending.FailedSegments != 0 {
 		t.Fatalf("retryable transcription job = %+v", pending)
 	}
 	if len(pending.Attempts) != 1 || pending.Attempts[0].Outcome != store.TranscriptionAttemptRetryableFailed {
 		t.Fatalf("retryable transcription attempts = %+v", pending.Attempts)
 	}
-	if ocr.transcriptionCalls != 2 {
-		t.Fatalf("transcription calls = %d; want every line attempted once", ocr.transcriptionCalls)
+	if ocr.transcriptionCalls != 1 {
+		t.Fatalf("transcription calls = %d; want one page request", ocr.transcriptionCalls)
 	}
 	saved, err := annotationStore.LoadPage(ctx, workspaceID, image.ID)
 	if err != nil {

@@ -286,7 +286,7 @@ func New(cfg config.Config, configure ...Option) Registry {
 		}),
 	}
 	if c := cfg.LLM.Mistral; len(c.Models) > 0 {
-		providerDescriptors = append(providerDescriptors, newProvider("mistral-ocr", "Mistral OCR", c.Models, c.Model, ExecutionAdapter, Capabilities{}, apiKeySchema(), EndpointPolicy{Mode: EndpointVendor, ServerOwned: true, URL: valueOr(c.URL, "https://api.mistral.ai/v1/ocr")}, newMistralClient, nil, nil))
+		providerDescriptors = append(providerDescriptors, newProvider("mistral-ocr", "Mistral OCR", c.Models, c.Model, ExecutionAdapter, Capabilities{SystemPrompt: true}, apiKeySchema(), EndpointPolicy{Mode: EndpointVendor, ServerOwned: true, URL: valueOr(c.URL, "https://api.mistral.ai/v1/ocr")}, newMistralClient, nil, nil))
 	}
 	if c := cfg.LLM.OpenAICompatible; len(c.Models) > 0 {
 		providerDescriptors = append(providerDescriptors, newProvider("openai-compatible", "OpenAI-compatible", c.Models, c.Model, ExecutionAdapter, Capabilities{SystemPrompt: true, Temperature: true}, apiKeySchema(), EndpointPolicy{Mode: EndpointVendor, ServerOwned: true, URL: c.URL}, newOpenAIClient, nil, nil))

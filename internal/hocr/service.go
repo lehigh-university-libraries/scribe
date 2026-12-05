@@ -17,9 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/lehigh-university-libraries/htr/pkg/ocrpage"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
@@ -73,9 +71,11 @@ type providerCallMetadataKey struct{}
 type transcriptionOptionsKey struct{}
 type segmentationHintsKey struct{}
 
-const (
-	defaultTranscriptionPrompt = "Transcribe the text in this image, preserving its spelling, punctuation, language, and script. Return ONLY the transcribed text with no additional commentary, numbering, or explanation. If the text is not legible or cannot be read, return exactly: not legible."
-)
+// DiplomaticTranscriptionInstructions is the shared text policy for line and
+// page OCR. Collection-specific inclusion rules belong in the context prompt.
+const DiplomaticTranscriptionInstructions = "Transcribe only the visible text exactly as written. Preserve original spelling, punctuation, capitalization, abbreviations, language, script and character forms. Do not modernize or simplify characters, translate, summarize, correct errors, add unwritten accents or vowel marks, or complete missing text from memory, including familiar phrases and quotations. Preserve visible line breaks. Mark uncertain or partly illegible text with [?] instead of guessing."
+
+const defaultTranscriptionPrompt = DiplomaticTranscriptionInstructions + " Return ONLY the transcribed text with no commentary, added numbering, or explanation. If the entire text is not legible or cannot be read, return exactly: not legible."
 
 var (
 	// ErrNoTranscription means the provider returned no usable transcription,
@@ -154,6 +154,17 @@ func logHOCRFailure(message string, err error, attrs ...any) {
 		"error_type", fmt.Sprintf("%T", err),
 	)
 	slog.Warn(message, attrs...)
+}
+
+type transcriptionTaskKey struct{}
+
+// WithTranscriptionTask selects server-owned task instructions for a structured
+// OCR operation while preserving context-owned prompt and sampling options.
+func WithTranscriptionTask(ctx context.Context, task string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, transcriptionTaskKey{}, task)
 }
 
 type transcriptionOptions struct {
@@ -298,6 +309,9 @@ func promptFromContext(ctx context.Context, taskPrompt string) string {
 	taskPrompt = strings.TrimSpace(taskPrompt)
 	if ctx == nil {
 		return taskPrompt
+	}
+	if task, ok := ctx.Value(transcriptionTaskKey{}).(string); ok {
+		taskPrompt = strings.TrimSpace(task)
 	}
 	options, _ := ctx.Value(transcriptionOptionsKey{}).(transcriptionOptions)
 	if options.SystemPrompt == "" {
@@ -577,6 +591,9 @@ func (s *Service) extractTranscriptionFromImageWithOperation(ctx context.Context
 	}
 	image := providerImage(imagePath, imageData)
 
+	if _, ok := ctx.Value(transcriptionTaskKey{}).(string); ok {
+		operation = "transcribe_page"
+	}
 	prompt := promptFromContext(ctx, defaultTranscriptionPrompt)
 	config, err := s.providerConfig(providerName, model, prompt, temperatureFromContext(ctx))
 	if err != nil {
@@ -914,162 +931,47 @@ func (s *Service) initLLMProvider(providerOverride, modelOverride string) (provi
 	return client, descriptor.ID, model, nil
 }
 
-// transcribeLines transcribes each validated segmentor crop independently,
-// with bounded concurrency.
+// transcribeLines recognizes all detected lines in one page request.
 func (s *Service) transcribeLines(ctx context.Context, imagePath string, lines [][]worddetection.WordBox, provider providers.Client, providerName, model string) ([]TranscribedWord, error) {
-	if len(lines) == 0 {
-		slog.Info("No lines to transcribe")
-		return nil, nil
-	}
-
-	concurrency := s.getLineTranscriptionConcurrency()
-	slog.Info("Transcribing lines", "line_count", len(lines), "concurrency", concurrency)
-
-	transcribed := make([]TranscribedWord, 0, len(lines))
-	skippedEmpty := 0
-
-	type lineRegion struct {
-		lineID    int
-		queueIdx  int
-		wordCount int
-		x1, x2    int
-		y1        int
-		y2        int
-	}
-	type lineResult struct {
-		word        TranscribedWord
-		hasWord     bool
-		skippedText bool
-	}
-	var regions []lineRegion
-	for idx, line := range lines {
+	var boxes []PageLineBox
+	var indices []int
+	for i, line := range lines {
 		if len(line) == 0 {
 			continue
 		}
 		box := line[0]
-		regions = append(regions, lineRegion{lineID: idx, queueIdx: idx, wordCount: len(line), x1: box.X, x2: box.X + box.Width, y1: box.Y, y2: box.Y + box.Height})
+		boxes = append(boxes, PageLineBox{ID: len(boxes) + 1, Box: [4]int{box.X, box.Y, box.Width, box.Height}})
+		indices = append(indices, i)
 	}
-
-	jobs := make(chan lineRegion, len(regions))
-	results := make(chan lineResult, len(regions))
-	var wg sync.WaitGroup
-
-	worker := func() {
-		defer wg.Done()
-		for region := range jobs {
-			minX := region.x1
-			maxX := region.x2
-			minY := region.y1
-			maxY := region.y2
-			lineWidth := maxX - minX
-			lineHeight := maxY - minY
-
-			slog.Info("Processing line",
-				"line_index", region.lineID,
-				"progress", fmt.Sprintf("%d/%d", region.queueIdx+1, len(regions)),
-				"x", minX, "y", minY,
-				"width", lineWidth, "height", lineHeight,
-				"word_count", region.wordCount)
-
-			lineImagePath, err := s.extractLineImage(ctx, imagePath, minX, minY, maxX, maxY, region.lineID)
-			if err != nil {
-				logHOCRFailure("Failed to extract line image", err, "line_index", region.lineID)
-				continue
-			}
-
-			imageData, err := safefile.ReadFileLimit(lineImagePath, uploadlimits.MaxImageBytes)
-			if err != nil {
-				_ = os.Remove(lineImagePath)
-				logHOCRFailure("Failed to read line image", err, "line_index", region.lineID)
-				continue
-			}
-			image := providerImage(lineImagePath, imageData)
-
-			prompt := promptFromContext(ctx, defaultTranscriptionPrompt)
-			config, err := s.providerConfig(providerName, model, prompt, temperatureFromContext(ctx))
-			if err != nil {
-				logHOCRFailure("Failed to configure transcription provider", err, "line_index", region.lineID)
-				_ = os.Remove(lineImagePath)
-				continue
-			}
-
-			text, err := s.executeProvider(ctx, provider, providerName, config, lineImagePath, image, "transcribe_line")
-			_ = os.Remove(lineImagePath)
-			if err != nil {
-				logHOCRFailure("Failed to transcribe line", err, "line_index", region.lineID)
-				continue
-			}
-
-			transcribedText := strings.TrimSpace(text)
-			if transcribedText == "" {
-				slog.Info("Line transcribed as empty, excluding from hOCR", "line_index", region.lineID)
-				results <- lineResult{skippedText: true}
-				continue
-			}
-
-			if s.isRefusalOrIllegible(transcribedText) {
-				slog.Info("Line marked as illegible or refusal, excluding from hOCR",
-					"line_index", region.lineID,
-					"response_length", utf8.RuneCountInString(transcribedText))
-				results <- lineResult{skippedText: true}
-				continue
-			}
-
-			slog.Info("Line transcribed successfully",
-				"line_index", region.lineID,
-				"text_length", utf8.RuneCountInString(transcribedText))
-
-			results <- lineResult{
-				hasWord: true,
-				word: TranscribedWord{
-					X:          minX,
-					Y:          minY,
-					Width:      lineWidth,
-					Height:     lineHeight,
-					Text:       transcribedText,
-					Confidence: 85.0,
-					LineID:     region.lineID,
-				},
-			}
+	if len(boxes) == 0 {
+		return nil, nil
+	}
+	width, height, err := s.getImageDimensions(ctx, imagePath)
+	if err != nil {
+		return nil, err
+	}
+	task, err := PageLineTask(width, height, boxes)
+	if err != nil {
+		return nil, err
+	}
+	response, err := s.extractTranscriptionFromImageWithOperation(WithTranscriptionTask(ctx, task), provider, providerName, model, imagePath, "transcribe_page")
+	if err != nil {
+		return nil, err
+	}
+	texts, err := PageLineTexts(response, len(boxes))
+	if err != nil {
+		return nil, err
+	}
+	transcribed := make([]TranscribedWord, 0, len(texts))
+	for _, line := range texts {
+		text := strings.TrimSpace(*line.Text)
+		if text == "" || s.isRefusalOrIllegible(text) {
+			continue
 		}
+		b := boxes[line.ID-1].Box
+		transcribed = append(transcribed, TranscribedWord{X: b[0], Y: b[1], Width: b[2], Height: b[3], Text: text, Confidence: 85, LineID: indices[line.ID-1]})
 	}
-
-	workerCount := concurrency
-	if workerCount > len(regions) {
-		workerCount = len(regions)
-	}
-	if workerCount < 1 {
-		workerCount = 1
-	}
-	wg.Add(workerCount)
-	for i := 0; i < workerCount; i++ {
-		go worker()
-	}
-	for _, region := range regions {
-		jobs <- region
-	}
-	close(jobs)
-	wg.Wait()
-	close(results)
-
-	for result := range results {
-		if result.skippedText {
-			skippedEmpty++
-		}
-		if result.hasWord {
-			transcribed = append(transcribed, result.word)
-		}
-	}
-
-	slog.Info("Line transcription completed",
-		"total_lines", len(lines),
-		"transcribed_lines", len(transcribed),
-		"skipped_empty", skippedEmpty)
 	return transcribed, nil
-}
-
-func (s *Service) getLineTranscriptionConcurrency() int {
-	return config.Get().Config.LLM.LineConcurrency()
 }
 
 // wrapInHOCRDocument wraps content in a complete hOCR document

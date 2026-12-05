@@ -57,6 +57,9 @@ func TestSystemContextDocumentProfilesRemainConsistent(t *testing.T) {
 		if strings.HasPrefix(preset.Name, "Newspapers") {
 			want = "newspaper"
 		}
+		if strings.HasPrefix(preset.Name, "Medieval manuscripts") {
+			want = "manuscript"
+		}
 		if got := preset.DocumentProfile(); got != want {
 			t.Fatalf("%s profile=%q, want %q", preset.Name, got, want)
 		}

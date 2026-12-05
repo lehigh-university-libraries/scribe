@@ -14,7 +14,7 @@ var retiredSystemContextNames = [...]string{"Default", "Scribe Custom", "Tessera
 func systemContexts(cfg config.Config) []store.Context {
 	var catalog []store.Context
 	for _, document := range []struct{ name, segmentor, profile string }{
-		{"Letters", "kraken", "letter"}, {"Medieval manuscripts", "kraken", ""}, {"Newspapers", "newspapers", "newspaper"},
+		{"Letters", "kraken", "letter"}, {"Medieval manuscripts", "kraken", "manuscript"}, {"Newspapers", "newspapers", "newspaper"},
 	} {
 		for _, transcription := range []struct{ label, provider, model string }{
 			{"GLM-OCR", "ollama", "glm-ocr:bf16"},
@@ -22,10 +22,11 @@ func systemContexts(cfg config.Config) []store.Context {
 			{"Gemini Flash", "gemini", "gemini-3.8-flash"},
 			{"OpenAI", "openai", "gpt-4.1"},
 		} {
+			description := "Segment " + document.name + " into lines and assign their text in one full-page " + transcription.label + " request."
 			catalog = append(catalog, store.Context{
 				DocumentType:          document.profile,
 				Name:                  document.name + " + " + transcription.label,
-				Description:           "Segment " + document.name + " into lines and transcribe each crop with " + transcription.label + ".",
+				Description:           description,
 				IsDefault:             len(catalog) == 0,
 				SegmentationModel:     document.segmentor,
 				TranscriptionProvider: transcription.provider,
@@ -34,7 +35,7 @@ func systemContexts(cfg config.Config) []store.Context {
 			})
 		}
 	}
-	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
+	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", DocumentType: "manuscript", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
 	return catalog
 }
 

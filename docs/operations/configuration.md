@@ -342,27 +342,27 @@ model registry. The OCR matrix passes that digest into the image build, and the
 installer verifies the downloaded model before copying it into the runtime
 image.
 
-## Gemini line spend
+## Gemini page spend
 
 Server-owned `llm.gemini.thinking_levels` selects `low` for Pro and
 `minimal` for Flash. Model keys must be registered and levels must be one of
 `minimal|low|medium|high`. Workspace contexts cannot override this policy.
-Server-owned `llm.gemini.output_token_limits` accepts 1,024 or 2,048 per
-registered model; the default is 1,024. This ceiling includes thinking and
-response tokens. Each line has no media
-resolution fallback. A truncated line uses the existing partial failure path.
+Server-owned `llm.gemini.output_token_limits` accepts 1,024–16,384 tokens per
+registered model; the full-page default is 16,384. This ceiling includes
+thinking and response tokens. A page is recognized once with compact line IDs
+and boxes. The response returns only IDs and text, preserving canonical
+geometry. Single-line enrichment still submits a crop. There is no media
+resolution fallback or automatic retry through per-line crops.
+
 Provider audits and context metrics expose candidate and thought tokens
 separately; billed output is their sum, including failed calls with usage.
-
-In workspace 2, run the same two public pages at both limits with identical
-model, prompt and thinking level. Use a new processing revision for each run
-and retain its provider audits. Report attempted lines, successful lines,
-failed lines (including output-limit failures), input tokens, candidate tokens,
-thought tokens, billed output (candidate plus thought), and total cost across
-**all** calls. Compare cost per successful line as well as total cost; failed
-lines can still be billed. Do not choose the Pro cap from successful calls
-alone. Keep 1,024 until this comparison establishes whether 2,048 reduces
-failures enough to justify the spend. Lines remain independent checkpoints.
+Compare full-page requests against the earlier crop approach on the same
+checked pages, keeping the model, prompt policy and thinking level consistent.
+Record call count, successful and missing lines, line assignment accuracy,
+correction distance, input tokens, candidate tokens, thought tokens, wall time
+and total cost across **all** calls. Fewer requests alone do not establish
+savings, and a dense full-page image may lose tiny handwriting detail during
+model resizing. Line checkpoints and revision fencing still govern recovery.
 
 For Kraken, run a dense two-column page using the segmentor image and its
 production one-thread configuration. Record image dimensions, line count,

@@ -974,6 +974,26 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			return fmt.Errorf("restore checkpoint progress: %w", err)
 		}
 	}
+	// Read the page once and assign text to the existing line IDs.
+	// Completed checkpoints are excluded from the request on recovery.
+	var pageTranscriptions map[string]string
+	if completed < total {
+		pending := make([]any, 0, total-completed)
+		for _, entry := range lines {
+			if !restored[entry.id] {
+				pending = append(pending, pageItems[entry.position])
+			}
+		}
+		release, acquireErr := h.processingLimiter.Acquire(ctx, workspaceID, processingLimitProvider(pctx))
+		if acquireErr != nil {
+			return acquireErr
+		}
+		pageTranscriptions, err = h.transcribePageLines(ctx, img, pctx, pending, workspaceID, nil)
+		release()
+		if err != nil {
+			return err
+		}
+	}
 	var progressMu sync.Mutex
 	active := make(map[string]annotationEntry)
 	currentLine := func() (string, string) {
@@ -993,17 +1013,13 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			continue
 		}
 		group.Go(func() error {
-			release, err := h.processingLimiter.Acquire(workCtx, workspaceID, processingLimitProvider(pctx))
-			if err != nil {
-				return err
-			}
-			defer release()
+			var err error
 			select {
 			case <-workCtx.Done():
 				return workCtx.Err()
 			default:
 			}
-			slog.Info("Transcribing segment", "job_id", job.ID, "index", i+1, "total", total, "annotation_id", entry.id)
+			slog.Info("Applying page transcription", "job_id", job.ID, "index", i+1, "total", total, "annotation_id", entry.id)
 
 			progressMu.Lock()
 			active[entry.id] = entry
@@ -1027,7 +1043,10 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			})
 			progressMu.Unlock()
 
-			enriched, err := h.enrichSingleAnnotationInWorkspace(workCtx, job.ItemImageID, entry.payload, pctx, workspaceID, nil)
+			enriched := pageTranscriptions[entry.id]
+			if enriched == "" {
+				err = errEmptyAnnotationTranscription
+			}
 			if err == nil {
 				if err := h.transcriptionJobs.SaveCheckpoint(workCtx, fence, entry.id, enriched); err != nil {
 					return fmt.Errorf("checkpoint successful segment: %w", err)

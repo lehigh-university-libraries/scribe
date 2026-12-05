@@ -584,8 +584,8 @@ func Load() (Config, error) {
 		if !slices.Contains(cfg.LLM.Gemini.Models, model) && model != cfg.LLM.Gemini.Model {
 			return Config{}, fmt.Errorf("gemini output token limit model is not registered: %s", model)
 		}
-		if limit != 1024 && limit != 2048 {
-			return Config{}, fmt.Errorf("gemini output token limit must be 1024 or 2048 for %s", model)
+		if limit < 1024 || limit > 16384 {
+			return Config{}, fmt.Errorf("gemini output token limit must be between 1024 and 16384 for %s", model)
 		}
 	}
 	for model, level := range cfg.LLM.Gemini.ThinkingLevels {

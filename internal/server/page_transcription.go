@@ -1,0 +1,170 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/lehigh-university-libraries/scribe/internal/config"
+	"github.com/lehigh-university-libraries/scribe/internal/hocr"
+	"github.com/lehigh-university-libraries/scribe/internal/iiif"
+	"github.com/lehigh-university-libraries/scribe/internal/store"
+)
+
+// pageLineTask sends only line IDs and boxes. Geometry is never returned by
+// the model, avoiding the output-token cost of repeating a layout template.
+func pageLineTask(img store.ItemImage, items []any) (string, error) {
+	boxes := make([]hocr.PageLineBox, 0, len(items))
+	ids := make(map[string]bool, len(items))
+	for i, value := range items {
+		anno, ok := value.(map[string]any)
+		if !ok || annStringValue(anno, "textGranularity") != "line" || extractCanvasURI(anno) != img.CanvasURI {
+			return "", errors.New("invalid page transcription target")
+		}
+		id := annStringValue(anno, "id")
+		if id == "" || ids[id] {
+			return "", errors.New("invalid page transcription line identity")
+		}
+		ids[id] = true
+		x1, y1, x2, y2, err := parseXYWH(extractFragment(anno))
+		if err != nil || x1 < 0 || y1 < 0 || x2 <= x1 || y2 <= y1 || int64(x2) > int64(img.Width) || int64(y2) > int64(img.Height) {
+			return "", errors.New("invalid page transcription geometry")
+		}
+		boxes = append(boxes, hocr.PageLineBox{ID: i + 1, Box: [4]int{x1, y1, x2 - x1, y2 - y1}})
+	}
+	if len(boxes) == 0 {
+		return "", errors.New("page transcription requires lines")
+	}
+	return hocr.PageLineTask(int(img.Width), int(img.Height), boxes)
+}
+
+// pageLineAssignments validates the entire response before changing any line.
+// Missing/duplicate/unknown IDs and truncated JSON fail without partial writes.
+func pageLineAssignments(response string, items []any) (map[string]string, error) {
+	invalid := func() (map[string]string, error) {
+		return nil, permanentTranscriptionFailure("page transcription returned invalid line assignments")
+	}
+	lines, err := hocr.PageLineTexts(response, len(items))
+	if err != nil {
+		return invalid()
+	}
+	texts := make(map[string]string, len(items))
+	for _, line := range lines {
+		anno, ok := items[line.ID-1].(map[string]any)
+		if !ok {
+			return invalid()
+		}
+		id := annStringValue(anno, "id")
+		text := strings.TrimSpace(*line.Text)
+		if text == "" {
+			texts[id] = ""
+			continue
+		}
+		updated, err := cloneAnnotation(anno)
+		if err != nil {
+			return invalid()
+		}
+		updated["body"] = textBodyWithValue(updated["body"], text)
+		clearFirstTextualBodyIdentity(updated["body"])
+		data, err := json.Marshal(updated)
+		if err != nil {
+			return invalid()
+		}
+		texts[id] = string(data)
+	}
+	return texts, nil
+}
+
+func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, workspaceID uint64, userID *uint64) (map[string]string, error) {
+	task, err := pageLineTask(img, items)
+	if err != nil {
+		return nil, err
+	}
+	fetch := h.imageRegionFetcher
+	if fetch == nil {
+		fetch = fetchImageRegionToTemp
+	}
+	path, cleanup, err := fetch(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
+	if err != nil {
+		return nil, fmt.Errorf("fetch transcription page: %w", err)
+	}
+	defer cleanup()
+	var contextID *uint64
+	if pctx.ID > 0 {
+		contextID = &pctx.ID
+	}
+	ctx = hocr.WithProviderCallMetadata(ctx, workspaceID, "", &img.ID, contextID)
+	ctx = h.contextWithProviderSecret(ctx, workspaceID, userID, pctx.TranscriptionProvider)
+	ctx = hocr.WithTranscriptionOptions(ctx, pctx.SystemPrompt, pctx.Temperature)
+	ctx = hocr.WithTranscriptionTask(ctx, task)
+	response, err := h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
+	if err != nil {
+		if errors.Is(err, hocr.ErrNoTranscription) {
+			return nil, permanentTranscriptionFailure("page transcription returned no text")
+		}
+		return nil, transcriptionJobFailureForSegment(err)
+	}
+	return pageLineAssignments(response, items)
+}
+
+func (h *Handler) enrichPageWithAssignments(ctx context.Context, imageID uint64, payload string, pctx store.Context) (string, error) {
+	var page map[string]any
+	if err := iiif.DecodeJSON([]byte(payload), &page); err != nil {
+		return "", errInvalidAnnotationEnrichmentInput
+	}
+	items, ok := page["items"].([]any)
+	if !ok {
+		return "", errInvalidAnnotationEnrichmentInput
+	}
+	var lines []any
+	var positions []int
+	limit := config.Get().Config.Processing.MaxPageEnrichmentLines
+	if limit < 1 {
+		limit = config.DefaultMaxPageEnrichmentLines
+	}
+	for i, item := range items {
+		anno, ok := item.(map[string]any)
+		if !ok {
+			return "", errInvalidAnnotationEnrichmentInput
+		}
+		if annStringValue(anno, "textGranularity") == "line" {
+			lines = append(lines, anno)
+			positions = append(positions, i)
+		}
+		if len(lines) > limit {
+			return "", fmt.Errorf("%w: page enrichment line limit exceeded", errInvalidAnnotationEnrichmentInput)
+		}
+	}
+	if len(lines) == 0 {
+		return payload, nil
+	}
+	workspaceID := h.currentWorkspaceID(ctx)
+	img, err := h.items.GetImageForWorkspace(ctx, imageID, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	var userID *uint64
+	if id := h.currentUserID(ctx); id > 0 {
+		userID = &id
+	}
+	results, err := h.transcribePageLines(ctx, img, pctx, lines, workspaceID, userID)
+	if err != nil {
+		return "", err
+	}
+	for i, line := range lines {
+		enriched := results[annStringValue(line.(map[string]any), "id")]
+		if enriched == "" {
+			return "", errEmptyAnnotationTranscription
+		}
+		var updated map[string]any
+		if err := json.Unmarshal([]byte(enriched), &updated); err != nil {
+			return "", err
+		}
+		items[positions[i]] = updated
+	}
+	page["items"] = items
+	data, err := json.Marshal(page)
+	return string(data), err
+}
