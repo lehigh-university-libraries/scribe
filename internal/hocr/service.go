@@ -712,6 +712,9 @@ func (s *Service) extractTextWithProvider(
 	operation string,
 ) (string, error) {
 	started := time.Now()
+	if providerName == "gemini" && operation == "transcribe_page" {
+		ctx = providerregistry.WithStructuredPageOutput(ctx)
+	}
 	var capture *providerregistry.DiagnosticResponse
 	if providerDiagnosticsEnabled() {
 		ctx, capture = providerregistry.WithDiagnosticResponse(ctx)

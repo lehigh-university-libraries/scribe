@@ -201,3 +201,41 @@ func TestGeminiThinkingPolicyIsServerOwned(t *testing.T) {
 		t.Fatalf("result=%#v error=%v", result, err)
 	}
 }
+
+func TestGeminiPageRequestsStructuredLineAssignments(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			GenerationConfig map[string]any `json:"generationConfig"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if calls == 1 {
+			if body.GenerationConfig["responseMimeType"] != "application/json" || body.GenerationConfig["responseJsonSchema"] == nil {
+				t.Errorf("missing page schema: %+v", body.GenerationConfig)
+			}
+		} else if _, ok := body.GenerationConfig["responseMimeType"]; ok {
+			t.Error("line request unexpectedly uses page schema")
+		}
+		_ = json.NewEncoder(w).Encode(geminiResponse("STOP", `{"lines":[{"id":1,"text":"text"}]}`))
+	}))
+	defer server.Close()
+	descriptor := testGeminiDescriptor("gemini-3.1-pro-preview", server.URL+"/v1beta")
+	client, err := descriptor.NewClient("gemini-3.1-pro-preview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithCredential(context.Background(), "gemini", providerAPIKeyField, "key")
+	request := providers.Request{Model: "gemini-3.1-pro-preview", Prompt: "transcribe", Image: providers.Image{Data: []byte("image"), MediaType: "image/png"}}
+	if _, err = client.Extract(WithStructuredPageOutput(ctx), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Extract(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls=%d", calls)
+	}
+}

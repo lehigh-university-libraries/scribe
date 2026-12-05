@@ -39,12 +39,21 @@ func PageLineTask(width, height int, boxes []PageLineBox) (string, error) {
 Line boxes: %s`, DiplomaticTranscriptionInstructions, width, height, data), nil
 }
 
+var (
+	ErrPageResponseJSON  = errors.New("page transcription returned invalid JSON")
+	ErrPageResponseCount = errors.New("page transcription returned an incorrect line count")
+	ErrPageResponseIDs   = errors.New("page transcription returned invalid or duplicate line IDs")
+	ErrPageResponseText  = errors.New("page transcription omitted line text")
+)
+
 // PageLineTexts validates every assignment before callers apply any result.
 func PageLineTexts(response string, count int) ([]PageLineText, error) {
-	invalid := errors.New("page transcription returned invalid line assignments")
 	response = strings.TrimSpace(response)
-	if strings.HasPrefix(response, "```json\n") && strings.HasSuffix(response, "```") {
-		response = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(response, "```json\n"), "```"))
+	if strings.HasPrefix(response, "```") && strings.HasSuffix(response, "```") {
+		start := strings.IndexByte(response, '\n')
+		if start >= 0 && (strings.TrimSpace(response[3:start]) == "" || strings.EqualFold(strings.TrimSpace(response[3:start]), "json")) {
+			response = strings.TrimSpace(strings.TrimSuffix(response[start+1:], "```"))
+		}
 	}
 	var result struct {
 		Lines []PageLineText `json:"lines"`
@@ -52,15 +61,21 @@ func PageLineTexts(response string, count int) ([]PageLineText, error) {
 	decoder := json.NewDecoder(strings.NewReader(response))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
-		return nil, invalid
+		return nil, ErrPageResponseJSON
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF || len(result.Lines) != count {
-		return nil, invalid
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, ErrPageResponseJSON
+	}
+	if len(result.Lines) != count {
+		return nil, ErrPageResponseCount
 	}
 	seen := make(map[int]bool, count)
 	for _, line := range result.Lines {
-		if line.ID < 1 || line.ID > count || seen[line.ID] || line.Text == nil {
-			return nil, invalid
+		if line.ID < 1 || line.ID > count || seen[line.ID] {
+			return nil, ErrPageResponseIDs
+		}
+		if line.Text == nil {
+			return nil, ErrPageResponseText
 		}
 		seen[line.ID] = true
 	}

@@ -48,7 +48,7 @@ func pageLineAssignments(response string, items []any) (map[string]string, error
 	}
 	lines, err := hocr.PageLineTexts(response, len(items))
 	if err != nil {
-		return invalid()
+		return nil, permanentTranscriptionFailure(err.Error())
 	}
 	texts := make(map[string]string, len(items))
 	for _, line := range lines {

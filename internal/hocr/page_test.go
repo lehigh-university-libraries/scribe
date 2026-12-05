@@ -2,6 +2,7 @@ package hocr
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -48,5 +49,25 @@ func TestDirectImageTranscriptionUsesOnePageRequest(t *testing.T) {
 	}
 	if client.calls != 1 || len(words) != 2 || words[0].Text != "second" || words[0].Y != 30 || words[1].Text != "first" || words[1].LineID != 0 {
 		t.Fatalf("calls=%d words=%+v", client.calls, words)
+	}
+}
+
+func TestPageLineTextsReportsSafeFailureCategories(t *testing.T) {
+	tests := []struct {
+		response string
+		want     error
+	}{
+		{`not JSON`, ErrPageResponseJSON},
+		{`{"lines":[{"id":1,"text":"one"}]}`, ErrPageResponseCount},
+		{`{"lines":[{"id":1,"text":"one"},{"id":1,"text":"private"}]}`, ErrPageResponseIDs},
+		{`{"lines":[{"id":1,"text":"one"},{"id":2}]}`, ErrPageResponseText},
+	}
+	for _, test := range tests {
+		if _, err := PageLineTexts(test.response, 2); !errors.Is(err, test.want) {
+			t.Fatalf("error=%v want=%v", err, test.want)
+		}
+	}
+	if _, err := PageLineTexts("```\r\n"+`{"lines":[{"id":1,"text":"one"},{"id":2,"text":"two"}]}`+"\r\n```", 2); err != nil {
+		t.Fatal(err)
 	}
 }

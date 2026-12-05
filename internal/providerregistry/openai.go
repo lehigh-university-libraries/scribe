@@ -41,7 +41,7 @@ func newGeminiClient(descriptor Provider, model string) (providers.Client, error
 		return nil, err
 	}
 	client, err := gemini.NewClient(gemini.Options{
-		HTTPClient:              diagnosticHTTPClient(descriptor.vendorHTTPClient),
+		HTTPClient:              geminiPageHTTPClient(descriptor.vendorHTTPClient),
 		Endpoint:                endpoint.URL,
 		APIKey:                  providerCredentialSource(descriptor),
 		Timeout:                 descriptor.Limits.Timeout,

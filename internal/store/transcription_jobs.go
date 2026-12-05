@@ -1511,6 +1511,8 @@ func SafeTranscriptionFailureMessage(err error) string {
 func safeTranscriptionErrorMessage(message string) string {
 	normalized := strings.ToLower(strings.TrimSpace(message))
 	switch {
+	case normalized == "page transcription returned invalid json", normalized == "page transcription returned an incorrect line count", normalized == "page transcription returned invalid or duplicate line ids", normalized == "page transcription omitted line text":
+		return normalized
 	case strings.Contains(normalized, "canonical annotation page") && strings.Contains(normalized, "changed"):
 		return "canonical annotation page changed during transcription"
 	case strings.Contains(normalized, "canonical annotation page") && (strings.Contains(normalized, "missing") || strings.Contains(normalized, "not found") || strings.Contains(normalized, "required")):

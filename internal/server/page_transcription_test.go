@@ -82,6 +82,21 @@ func TestPageTranscriptionRejectsMalformedAssignments(t *testing.T) {
 	}
 }
 
+func TestPageTranscriptionFailureCategoriesAreSafe(t *testing.T) {
+	_, items := pageTranscriptionFixture()
+	for _, tc := range []struct{ response, want string }{
+		{`private manuscript text`, "page transcription returned invalid json"},
+		{`{"lines":[]}`, "page transcription returned an incorrect line count"},
+		{`{"lines":[{"id":1,"text":"private"},{"id":1,"text":"private"}]}`, "page transcription returned invalid or duplicate line ids"},
+		{`{"lines":[{"id":1,"text":"private"},{"id":2}]}`, "page transcription omitted line text"},
+	} {
+		_, err := pageLineAssignments(tc.response, items)
+		if got := store.SafeTranscriptionFailureMessage(err); got != tc.want {
+			t.Errorf("safe error = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestPageTranscriptionRejectsInvalidTargetsBeforeCallingProvider(t *testing.T) {
 	for _, kind := range []string{"foreign canvas", "out of bounds", "duplicate IDs"} {
 		t.Run(kind, func(t *testing.T) {
