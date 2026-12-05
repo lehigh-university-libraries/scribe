@@ -719,12 +719,16 @@ func (s *Service) extractTextWithProvider(
 	if providerDiagnosticsEnabled() {
 		ctx, capture = providerregistry.WithDiagnosticResponse(ctx)
 	}
-	result, err := client.Extract(ctx, providers.Request{
+	request := providers.Request{
 		Model:       config.Model,
 		Prompt:      config.Prompt,
 		Temperature: config.Temperature,
 		Image:       image,
-	})
+	}
+	if providerName == "ollama" && config.Model == "glm-ocr:bf16" && operation == "transcribe_page" {
+		request.Format = []byte(`{"type":"object","properties":{"lines":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"text":{"type":"string"}},"required":["id","text"]}}},"required":["lines"]}`)
+	}
+	result, err := client.Extract(ctx, request)
 	if err == nil && echoedTranscriptionPrompt(ctx, result.Text, config.Prompt) {
 		// Keep billed usage, but never let echoed instructions become OCR state.
 		result.Text = ""

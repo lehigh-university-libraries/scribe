@@ -59,6 +59,37 @@ func (client successfulClient) Extract(context.Context, providers.Request) (prov
 
 func (successfulClient) Name() string { return "successful" }
 
+type requestCaptureClient struct{ request *providers.Request }
+
+func (requestCaptureClient) Name() string { return "capture" }
+func (c requestCaptureClient) Extract(_ context.Context, request providers.Request) (providers.Result, error) {
+	*c.request = request
+	return providers.Result{Text: `{"lines":[{"id":1,"text":"example"}]}`}, nil
+}
+
+func TestGLMPageRequestsStructuredAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		provider, model, operation string
+		structured                 bool
+	}{
+		{"ollama", "glm-ocr:bf16", "transcribe_page", true},
+		{"ollama", "glm-ocr:bf16", "transcribe_line", false},
+		{"ollama", "another-model", "transcribe_page", false},
+	} {
+		var request providers.Request
+		_, err := NewService().extractTextWithProvider(context.Background(), requestCaptureClient{&request}, tc.provider, providers.Config{Model: tc.model, Prompt: "transcribe"}, providers.Image{}, tc.operation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(request.Format) != 0) != tc.structured {
+			t.Fatalf("%s/%s: format=%s", tc.model, tc.operation, request.Format)
+		}
+		if tc.structured && !json.Valid(request.Format) {
+			t.Fatal("invalid output schema")
+		}
+	}
+}
+
 func TestCompletedProviderWithUnreadableRegionReturnsTypedOutcome(t *testing.T) {
 	imagePath := t.TempDir() + "/region.png"
 	if err := os.WriteFile(imagePath, []byte("bounded-test-image"), 0o600); err != nil {
