@@ -165,7 +165,7 @@ workspace API key is used.
 
 The image contains Datalab's BF16 Chandra OCR 2 checkpoint, pinned to a Hugging
 Face revision with its weights verified by SHA-256. The vLLM CUDA image is
-digest-pinned. The service requests one L4, 4 CPUs and 32 GiB RAM, with one concurrent request, at most one instance,
+digest-pinned. The service requests one L4, 8 CPUs and 32 GiB RAM, with one concurrent request, at most one instance,
 and zero warm instances. The model has no document-storage access. It accepts
 only requests authenticated by the authorized runtime identities.
 
