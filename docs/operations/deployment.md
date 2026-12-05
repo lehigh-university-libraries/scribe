@@ -175,7 +175,7 @@ For the first VM release with Chandra, copy `CHANDRA_URL` and
 service root URLs. Do not put `/v1/chat/completions` in these values. Later
 image updates keep the endpoint stable and follow the existing push/apply flow.
 
-When that endpoint is configured, startup seeds **Medieval manuscripts** with
+When that endpoint is configured, startup seeds **Medieval manuscripts + Chandra** with
 provider `chandra`, model `chandra2-bf16`, Kraken line geometry and the manuscript
 profile. This is the preferred medieval context; the separate Gemini and
 CATMuS contexts remain available for comparison. It does not change the global
@@ -197,6 +197,10 @@ checkpoint into a private Cloud Run GPU service alongside Chandra. Add
 `LIGHTON_URL` and `LIGHTON_AUDIENCE` from Terraform's `onprem_environment`
 output to the VM environment on the first release. The model is available as
 **Medieval manuscripts + LightOnOCR** when configured.
+
+Both hosted readers also have letter and newspaper presets with Kraken or
+layout-assisted Kraken line segmentation. The reprocessing selector displays
+the segmentor for each context.
 
 LightOn uses its native grounding mode in one page request. Scribe maps blocks
 to detected physical lines only when their geometry and line breaks permit

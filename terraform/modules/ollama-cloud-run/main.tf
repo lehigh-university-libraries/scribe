@@ -37,6 +37,7 @@ module "service" {
   skipNeg       = var.skip_neg
   regions       = var.regions
   invokers      = var.invokers
+  addl_env_vars = [{ name = "OLLAMA_CONTEXT_LENGTH", value = "16384" }]
 
   containers = tolist([
     {

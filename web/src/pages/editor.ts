@@ -1756,15 +1756,20 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   }
 
   function renderReprocessContexts(
-    contexts: Array<{ id: bigint; name: string; isDefault: boolean }>,
+    contexts: Array<{ id: bigint; name: string; isDefault: boolean; segmentationModel?: string }>,
     currentContextID: string,
   ): void {
     const current = contexts.find((ctx) => ctx.id.toString() === currentContextID);
+    const label = (ctx: typeof contexts[number]): string => {
+      const segmentor = ctx.segmentationModel === "newspapers" || ctx.segmentationModel === "layout+kraken"
+        ? "Layout + Kraken" : ctx.segmentationModel === "kraken" ? "Kraken" : ctx.segmentationModel;
+      return `${ctx.name || `Context ${ctx.id}`}${segmentor ? ` [${segmentor}]` : ""}`;
+    };
     setHTML(
       reprocessContextSelect,
-      html`<option value="0">${current ? `Current: ${current.name || `Context ${currentContextID}`}` : "Current context"}</option>${contexts
+      html`<option value="0">${current ? `Current: ${label(current)}` : "Current context"}</option>${contexts
         .filter((ctx) => ctx.id !== 0n && ctx.id.toString() !== currentContextID)
-        .map((ctx) => html`<option value="${ctx.id.toString()}">${ctx.name || `Context ${ctx.id}`}${ctx.isDefault ? " (default)" : ""}</option>`)}`,
+        .map((ctx) => html`<option value="${ctx.id.toString()}">${label(ctx)}${ctx.isDefault ? " (default)" : ""}</option>`)}`,
     );
     reprocessContextSelect.value = "0";
     selectedReprocessContextID = "0";

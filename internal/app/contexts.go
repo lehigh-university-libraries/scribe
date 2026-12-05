@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lehigh-university-libraries/scribe/internal/config"
@@ -14,16 +15,27 @@ var retiredSystemContextNames = [...]string{"Default", "Scribe Custom", "Tessera
 
 func systemContexts(cfg config.Config) []store.Context {
 	var catalog []store.Context
+	transcriptions := []struct{ label, provider, model string }{
+		{"GLM-OCR", "ollama", "glm-ocr:bf16"},
+		{"Gemini Pro", "gemini", "gemini-3.1-pro-preview"},
+		{"Gemini Flash", "gemini", "gemini-3.8-flash"},
+		{"OpenAI", "openai", "gpt-4.1"},
+	}
+	if strings.TrimSpace(cfg.LLM.Chandra.URL) != "" {
+		transcriptions = append(transcriptions, struct{ label, provider, model string }{"Chandra", "chandra", "chandra2-bf16"})
+	}
+	if strings.TrimSpace(cfg.LLM.Lighton.URL) != "" {
+		transcriptions = append(transcriptions, struct{ label, provider, model string }{"LightOnOCR", "lighton", "lightonocr3-4b-bf16"})
+	}
 	for _, document := range []struct{ name, segmentor, profile string }{
 		{"Letters", "kraken", "letter"}, {"Medieval manuscripts", "kraken", "manuscript"}, {"Newspapers", "newspapers", "newspaper"},
 	} {
-		for _, transcription := range []struct{ label, provider, model string }{
-			{"GLM-OCR", "ollama", "glm-ocr:bf16"},
-			{"Gemini Pro", "gemini", "gemini-3.1-pro-preview"},
-			{"Gemini Flash", "gemini", "gemini-3.8-flash"},
-			{"OpenAI", "openai", "gpt-4.1"},
-		} {
+		for _, transcription := range transcriptions {
 			description := "Segment " + document.name + " into lines and assign their text in one full-page " + transcription.label + " request."
+			prompt := cfg.LLM.DefaultSystemPrompt
+			if transcription.provider == "lighton" {
+				prompt = ""
+			}
 			catalog = append(catalog, store.Context{
 				DocumentType:          document.profile,
 				Name:                  document.name + " + " + transcription.label,
@@ -32,17 +44,23 @@ func systemContexts(cfg config.Config) []store.Context {
 				SegmentationModel:     document.segmentor,
 				TranscriptionProvider: transcription.provider,
 				TranscriptionModel:    transcription.model,
-				SystemPrompt:          cfg.LLM.DefaultSystemPrompt,
+				SystemPrompt:          prompt,
+			})
+			alternate, label := "layout+kraken", "Layout + Kraken"
+			if document.segmentor == "newspapers" {
+				alternate, label = "kraken", "Kraken"
+			}
+			if !slices.Contains(cfg.Segmentation.Models, alternate) {
+				continue
+			}
+			catalog = append(catalog, store.Context{
+				DocumentType: document.profile, Name: document.name + " + " + label + " + " + transcription.label,
+				Description: description, SegmentationModel: alternate, TranscriptionProvider: transcription.provider,
+				TranscriptionModel: transcription.model, SystemPrompt: prompt,
 			})
 		}
 	}
 	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", DocumentType: "manuscript", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
-	if strings.TrimSpace(cfg.LLM.Chandra.URL) != "" {
-		catalog = append(catalog, store.Context{Name: "Medieval manuscripts", DocumentType: "manuscript", Description: "Transcribe medieval manuscripts with Chandra OCR 2, preserving original spelling and abbreviations.", SegmentationModel: "kraken", TranscriptionProvider: "chandra", TranscriptionModel: "chandra2-bf16", SystemPrompt: cfg.LLM.DefaultSystemPrompt})
-	}
-	if strings.TrimSpace(cfg.LLM.Lighton.URL) != "" {
-		catalog = append(catalog, store.Context{Name: "Medieval manuscripts + LightOnOCR", DocumentType: "manuscript", Description: "Transcribe medieval manuscripts using LightOnOCR 3 1B.", SegmentationModel: "kraken", TranscriptionProvider: "lighton", TranscriptionModel: "lightonocr3-4b-bf16"})
-	}
 	return catalog
 }
 
@@ -55,6 +73,11 @@ func EnsureSystemContexts(ctx context.Context, cfg config.Config, contextStore *
 	}
 	if contextStore == nil {
 		return fmt.Errorf("seed system contexts: context store is not configured")
+	}
+	if strings.TrimSpace(cfg.LLM.Chandra.URL) != "" {
+		if err := contextStore.RenameSystemContext(ctx, "Medieval manuscripts", "Medieval manuscripts + Chandra", "chandra"); err != nil {
+			return err
+		}
 	}
 	for _, systemCtx := range catalog {
 		if err := contextStore.EnsureSystemContext(ctx, systemCtx); err != nil {

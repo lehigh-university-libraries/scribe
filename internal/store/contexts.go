@@ -148,6 +148,31 @@ func (s *ContextStore) EnsureDefault(ctx context.Context, defaultCtx Context) er
 	})
 }
 
+// RenameSystemContext preserves references when a built-in context is renamed.
+func (s *ContextStore) RenameSystemContext(ctx context.Context, oldName, newName, provider string) error {
+	return s.withSystemContextCatalogLock(ctx, func(queries *db.Queries) error {
+		if _, err := queries.GetSystemContextByName(ctx, newName); err == nil {
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err := queries.GetSystemContextByName(ctx, oldName)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		current := rowToContext(row)
+		if current.TranscriptionProvider != provider {
+			return nil
+		}
+		current.Name = newName
+		_, err = queries.UpdateContext(ctx, contextUpdateParams(current))
+		return err
+	})
+}
+
 // EnsureSystemContext creates or updates a named system context so built-in
 // contexts remain available across restarts.
 func (s *ContextStore) EnsureSystemContext(ctx context.Context, desired Context) error {

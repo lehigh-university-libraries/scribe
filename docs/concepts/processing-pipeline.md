@@ -128,9 +128,8 @@ fence, commit, and completion event as LLM jobs. Foreground annotation
 enrichment rejects these contexts; use explicit whole-page reprocessing.
 
 CATMuS Medieval v1.6.2 is pinned to DOI 10.5281/zenodo.21488839 and McCATMuS
-to DOI 10.5281/zenodo.13788177. Existing LLM letters contexts retain their
-rectangular crops; compare them with native recognition on the same pages
-before changing their crop behavior.
+to DOI 10.5281/zenodo.13788177. Compare native recognition with the whole-page
+LLM contexts on the same pages before choosing a collection default.
 
 Letter presets explicitly use the `letter` document profile. After segmentation,
 a landscape page with at least three lines on each side of a clear central

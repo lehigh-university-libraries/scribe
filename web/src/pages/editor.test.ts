@@ -3123,7 +3123,7 @@ describe("renderEditor reprocessing contexts and edit metrics", () => {
       updatedAt: "2026-07-20T00:00:00Z",
     });
     mocks.listContexts.mockResolvedValue([
-      { id: 33n, name: "Kraken manuscripts", isDefault: false },
+      { id: 33n, name: "Kraken manuscripts", isDefault: false, segmentationModel: "kraken" },
       { id: 34n, name: "Tesseract print", isDefault: true },
       { id: 35n, name: "", isDefault: false },
     ]);
@@ -3141,7 +3141,7 @@ describe("renderEditor reprocessing contexts and edit metrics", () => {
     const select = document.getElementById("reprocess-context") as HTMLSelectElement;
     await vi.waitFor(() => expect(select.disabled).toBe(false));
     expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual([
-      ["0", "Current: Kraken manuscripts"],
+      ["0", "Current: Kraken manuscripts [Kraken]"],
       ["34", "Tesseract print (default)"],
       ["35", "Context 35"],
     ]);

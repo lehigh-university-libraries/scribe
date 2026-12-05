@@ -74,6 +74,31 @@ func TestConcurrentSystemContextEnsureConverges(t *testing.T) {
 	}
 }
 
+func TestRenameSystemContextPreservesID(t *testing.T) {
+	database := annotationTestDB(t)
+	ctx := context.Background()
+	contexts := store.NewContextStore(database)
+	oldName := "Old system context " + uuid.NewString()
+	newName := "Renamed system context " + uuid.NewString()
+	if err := contexts.EnsureSystemContext(ctx, store.Context{Name: oldName, TranscriptionProvider: "chandra"}); err != nil {
+		t.Fatal(err)
+	}
+	var id uint64
+	if err := database.QueryRowContext(ctx, `SELECT id FROM contexts WHERE workspace_id IS NULL AND name = ?`, oldName).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = contexts.Delete(context.Background(), id) })
+	for range 2 {
+		if err := contexts.RenameSystemContext(ctx, oldName, newName, "chandra"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := contexts.Get(ctx, id)
+	if err != nil || got.Name != newName || got.TranscriptionProvider != "chandra" {
+		t.Fatalf("renamed context = %+v, error = %v", got, err)
+	}
+}
+
 func TestConcurrentEnsureDefaultPromotesExistingNamedContext(t *testing.T) {
 	database := annotationTestDB(t)
 	ctx := context.Background()

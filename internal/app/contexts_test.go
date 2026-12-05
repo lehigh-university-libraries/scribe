@@ -10,13 +10,13 @@ func systemContextTestConfig() config.Config {
 	cfg := config.Config{}
 	cfg.LLM.Gemini.Models = []string{"gemini-3.1-pro-preview", "gemini-3.8-flash"}
 	cfg.LLM.OpenAI.Models = []string{"gpt-4.1"}
-	cfg.Segmentation.Models = []string{"kraken", "newspapers"}
+	cfg.Segmentation.Models = []string{"kraken", "newspapers", "layout+kraken"}
 	return cfg
 }
 func TestDocumentContextsUseOnlyRegisteredSegmentorsAndLLMTranscription(t *testing.T) {
 	cfg := systemContextTestConfig()
 	catalog := systemContexts(cfg)
-	if len(catalog) != 14 {
+	if len(catalog) != 26 {
 		t.Fatalf("catalog size = %d", len(catalog))
 	}
 	if err := validateSystemContextCatalog(cfg, catalog); err != nil {
@@ -25,9 +25,6 @@ func TestDocumentContextsUseOnlyRegisteredSegmentorsAndLLMTranscription(t *testi
 	for _, preset := range catalog {
 		if preset.TranscriptionProvider != "ollama" && preset.TranscriptionProvider != "gemini" && preset.TranscriptionProvider != "openai" && preset.TranscriptionProvider != "kraken" {
 			t.Fatalf("unsupported transcription: %+v", preset)
-		}
-		if strings.HasPrefix(preset.Name, "Newspapers") != (preset.SegmentationModel == "newspapers") {
-			t.Fatalf("wrong segmentor: %+v", preset)
 		}
 		if preset.IsDefault != (preset.Name == "Letters + GLM-OCR") {
 			t.Fatalf("wrong default: %+v", preset)
@@ -72,7 +69,7 @@ func TestHostedChandraIsTheMedievalManuscriptPreset(t *testing.T) {
 	cfg.LLM.Chandra.Audience = cfg.LLM.Chandra.URL
 	found := false
 	for _, preset := range systemContexts(cfg) {
-		if preset.Name != "Medieval manuscripts" {
+		if preset.Name != "Medieval manuscripts + Chandra" {
 			continue
 		}
 		found = true
@@ -106,5 +103,28 @@ func TestHostedLightonIsAnAvailableManuscriptContext(t *testing.T) {
 	}
 	if err := validateSystemContextCatalog(cfg, systemContexts(cfg)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHostedReadersCoverDocumentAndLineSegmentationCombinations(t *testing.T) {
+	cfg := systemContextTestConfig()
+	cfg.LLM.Chandra.URL = "https://chandra.example.run.app"
+	cfg.LLM.Lighton.URL = "https://lighton.example.run.app"
+	catalog := systemContexts(cfg)
+	if err := validateSystemContextCatalog(cfg, catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"letter", "manuscript", "newspaper"} {
+		for _, provider := range []string{"chandra", "lighton"} {
+			found := map[string]bool{}
+			for _, preset := range catalog {
+				if preset.DocumentType == profile && preset.TranscriptionProvider == provider {
+					found[preset.SegmentationModel] = true
+				}
+			}
+			if !found["kraken"] || (!found["layout+kraken"] && !found["newspapers"]) {
+				t.Errorf("missing %s/%s segmentor combinations: %v", profile, provider, found)
+			}
+		}
 	}
 }
