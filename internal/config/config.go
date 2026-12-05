@@ -214,7 +214,15 @@ type DatabaseConfig struct {
 	User        string `yaml:"user"`
 }
 
+// ChandraConfig binds the hosted reader to a server-owned root URL and audience.
+type ChandraConfig struct {
+	URL      string `yaml:"url"`
+	Audience string `yaml:"audience"`
+}
+
 type LLMConfig struct {
+	Chandra                   ChandraConfig      `yaml:"chandra"`
+	Lighton                   ChandraConfig      `yaml:"lighton"`
 	Mistral                   HTTPProviderConfig `yaml:"mistral_ocr"`
 	OpenAICompatible          HTTPProviderConfig `yaml:"openai_compatible"`
 	Provider                  string             `yaml:"provider"`
@@ -931,6 +939,8 @@ func validateServiceEndpoints(cfg Config) error {
 		audience string
 	}{
 		{name: "llm.ollama", url: cfg.LLM.Ollama.URL, audience: cfg.LLM.Ollama.Audience},
+		{name: "llm.chandra", url: cfg.LLM.Chandra.URL, audience: cfg.LLM.Chandra.Audience},
+		{name: "llm.lighton", url: cfg.LLM.Lighton.URL, audience: cfg.LLM.Lighton.Audience},
 		{name: "llm.mistral_ocr", url: cfg.LLM.Mistral.URL},
 		{name: "llm.openai_compatible", url: cfg.LLM.OpenAICompatible.URL},
 		{name: "segmentation_service", url: cfg.Segmentation.URL, audience: cfg.Segmentation.Audience},

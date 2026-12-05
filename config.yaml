@@ -39,6 +39,13 @@ llm:
     url: "https://api.mistral.ai/v1/ocr"
     model: "mistral-ocr-latest"
     models: ["mistral-ocr-latest"]
+  # Private, IAM-authenticated Chandra root URL; empty disables the reader.
+  chandra:
+    url: "${CHANDRA_URL:-}"
+    audience: "${CHANDRA_AUDIENCE:-}"
+  lighton:
+    url: "${LIGHTON_URL:-}"
+    audience: "${LIGHTON_AUDIENCE:-}"
   # Enable a server-owned compatible endpoint by registering its model keys.
   openai_compatible:
     url: "${OPENAI_COMPATIBLE_URL:-}"

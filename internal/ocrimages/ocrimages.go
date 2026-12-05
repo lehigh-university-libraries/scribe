@@ -19,6 +19,20 @@ import (
 
 // Config is the subset of config/ocr.yaml that determines OCR images.
 type Config struct {
+	Chandra struct {
+		Model         string `yaml:"model"`
+		BaseImage     string `yaml:"base_image"`
+		Repository    string `yaml:"repository"`
+		Revision      string `yaml:"revision"`
+		WeightsSHA256 string `yaml:"weights_sha256"`
+	} `yaml:"chandra"`
+	Lighton struct {
+		Model         string `yaml:"model"`
+		BaseImage     string `yaml:"base_image"`
+		Repository    string `yaml:"repository"`
+		Revision      string `yaml:"revision"`
+		WeightsSHA256 string `yaml:"weights_sha256"`
+	} `yaml:"lighton"`
 	Kraken struct {
 		PipSpec                  string           `yaml:"pip_spec"`
 		DefaultSegmentationModel string           `yaml:"default_segmentation_model"`
@@ -63,6 +77,7 @@ var (
 	modelFilePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.mlmodel$`)
 	doiPattern        = regexp.MustCompile(`^10\.[0-9]{4,9}/[A-Za-z0-9._:/+()-]+$`)
 	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	revisionPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	baseImagePattern  = regexp.MustCompile(`^[^\s@]+@sha256:[0-9a-f]{64}$`)
 	tagPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	nonAlphanumerics  = regexp.MustCompile(`[^a-z0-9]+`)
@@ -189,6 +204,21 @@ func Matrix(cfg Config, garRepo, tag string) ([]Entry, error) {
 			}, "\n") + "\n",
 		})
 	}
+	if c := cfg.Chandra; c.Model != "" {
+		if c.Model != "chandra2-bf16" || c.Repository != "datalab-to/chandra-ocr-2" || !baseImagePattern.MatchString(c.BaseImage) || !sha256Pattern.MatchString(c.WeightsSHA256) || !revisionPattern.MatchString(c.Revision) {
+			return nil, fmt.Errorf("chandra artifacts require the official model, a pinned base, revision and SHA-256")
+		}
+		repo, img := image("scribe-chandra2-q4")
+		entries = append(entries, Entry{Key: "chandra", ServiceName: "scribe-chandra2-q4", GARImage: repo, Image: img, Context: ".", File: "Dockerfile.chandra", Platform: "linux/amd64", BuildArgs: strings.Join([]string{"CHANDRA_BASE_IMAGE=" + c.BaseImage, "CHANDRA_REPOSITORY=" + c.Repository, "CHANDRA_REVISION=" + c.Revision, "CHANDRA_WEIGHTS_SHA256=" + c.WeightsSHA256}, "\n") + "\n"})
+	}
+	if c := cfg.Lighton; c.Model != "" {
+		if c.Model != "lightonocr3-4b-bf16" || c.Repository != "lightonai/LightOnOCR-3-4B" || !baseImagePattern.MatchString(c.BaseImage) || !sha256Pattern.MatchString(c.WeightsSHA256) || !revisionPattern.MatchString(c.Revision) {
+			return nil, fmt.Errorf("lighton artifacts require the official model, a pinned base, revision and SHA-256")
+		}
+		repo, img := image("scribe-lightonocr3-1b-q8")
+		entries = append(entries, Entry{Key: "lighton", ServiceName: "scribe-lightonocr3-1b-q8", GARImage: repo, Image: img, Context: ".", File: "Dockerfile.lighton", Platform: "linux/amd64", BuildArgs: strings.Join([]string{"LIGHTON_BASE_IMAGE=" + c.BaseImage, "LIGHTON_REPOSITORY=" + c.Repository, "LIGHTON_REVISION=" + c.Revision, "LIGHTON_WEIGHTS_SHA256=" + c.WeightsSHA256}, "\n") + "\n"})
+	}
+
 	return entries, nil
 }
 

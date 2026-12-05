@@ -65,3 +65,46 @@ func TestSystemContextDocumentProfilesRemainConsistent(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedChandraIsTheMedievalManuscriptPreset(t *testing.T) {
+	cfg := systemContextTestConfig()
+	cfg.LLM.Chandra.URL = "https://chandra.example.run.app"
+	cfg.LLM.Chandra.Audience = cfg.LLM.Chandra.URL
+	found := false
+	for _, preset := range systemContexts(cfg) {
+		if preset.Name != "Medieval manuscripts" {
+			continue
+		}
+		found = true
+		if preset.TranscriptionProvider != "chandra" || preset.TranscriptionModel != "chandra2-bf16" || preset.DocumentProfile() != "manuscript" {
+			t.Fatalf("wrong manuscript default: %+v", preset)
+		}
+	}
+	if !found {
+		t.Fatal("hosted manuscript context missing")
+	}
+	if err := validateSystemContextCatalog(cfg, systemContexts(cfg)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHostedLightonIsAnAvailableManuscriptContext(t *testing.T) {
+	cfg := systemContextTestConfig()
+	cfg.LLM.Lighton.URL = "https://lighton.example.run.app"
+	cfg.LLM.Lighton.Audience = cfg.LLM.Lighton.URL
+	found := false
+	for _, preset := range systemContexts(cfg) {
+		if preset.Name == "Medieval manuscripts + LightOnOCR" {
+			found = true
+			if preset.TranscriptionProvider != "lighton" || preset.TranscriptionModel != "lightonocr3-4b-bf16" || preset.DocumentProfile() != "manuscript" {
+				t.Fatalf("preset=%+v", preset)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing LightOn context")
+	}
+	if err := validateSystemContextCatalog(cfg, systemContexts(cfg)); err != nil {
+		t.Fatal(err)
+	}
+}

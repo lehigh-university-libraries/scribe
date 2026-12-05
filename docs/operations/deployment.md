@@ -152,3 +152,53 @@ Install it as `secrets/GOOGLE_APPLICATION_CREDENTIALS`, mode 640 with the
 `docker compose up -d --wait --force-recreate api worker`. Restarting alone
 keeps the old file mount. Run `login-onprem-registry.sh` again, verify a real
 transcription, and remove the temporary operator and VM copies of the new key.
+
+## Chandra OCR 2
+
+The existing **Build OCR Images** workflow reads the `chandra` entry in
+`config/ocr.yaml`, builds `Dockerfile.chandra`, and publishes
+`internal/scribe-chandra2-q4:main`. The normal production Terraform apply
+resolves that tag to a digest and creates the private, prod-owned Cloud Run
+service in `us-east4`. Preview/dev runtime identities can invoke the shared
+service; the dev external OCR identity cannot. No public invoker binding or
+workspace API key is used.
+
+The image contains Datalab's BF16 Chandra OCR 2 checkpoint, pinned to a Hugging
+Face revision with its weights verified by SHA-256. The vLLM CUDA image is
+digest-pinned. The service requests one L4, 4 CPUs and 32 GiB RAM, with one concurrent request, at most one instance,
+and zero warm instances. The model has no document-storage access. It accepts
+only requests authenticated by the authorized runtime identities.
+
+For the first VM release with Chandra, copy `CHANDRA_URL` and
+`CHANDRA_AUDIENCE` from Terraform's `onprem_environment` output into the VM's
+`.env`, then use the usual `make pull up` release procedure. They are nonsecret
+service root URLs. Do not put `/v1/chat/completions` in these values. Later
+image updates keep the endpoint stable and follow the existing push/apply flow.
+
+When that endpoint is configured, startup seeds **Medieval manuscripts** with
+provider `chandra`, model `chandra2-bf16`, Kraken line geometry and the manuscript
+profile. This is the preferred medieval context; the separate Gemini and
+CATMuS contexts remain available for comparison. It does not change the global
+Letters default or rewrite workspace-owned contexts. Page processing makes one
+recognition request and assigns text back to canonical line IDs; single-line
+correction still transcribes the selected crop.
+
+The shared task uses a compact JSON line-assignment response. Evaluate
+transcription and line assignment accuracy on representative medieval pages
+before drawing quality conclusions. Model
+startup requires a GPU runtime; building the image verifies artifacts but does
+not establish GPU inference health. Check authenticated `/health` and the
+actual page-processing result after rollout.
+
+## LightOnOCR 3 4B
+
+The OCR image workflow builds the pinned official BF16 LightOnOCR 3 4B
+checkpoint into a private Cloud Run GPU service alongside Chandra. Add
+`LIGHTON_URL` and `LIGHTON_AUDIENCE` from Terraform's `onprem_environment`
+output to the VM environment on the first release. The model is available as
+**Medieval manuscripts + LightOnOCR** when configured.
+
+LightOn uses its native grounding mode in one page request. Scribe maps blocks
+to detected physical lines only when their geometry and line breaks permit
+unambiguous matching. Other pages fail without modifying annotations; evaluate
+coverage and accuracy on representative manuscripts before relying on it.

@@ -106,6 +106,23 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 		}
 		return nil, transcriptionJobFailureForSegment(err)
 	}
+	if pctx.TranscriptionProvider == "lighton" {
+		boxes := make([]hocr.PageLineBox, 0, len(items))
+		for i, item := range items {
+			anno := item.(map[string]any)
+			x1, y1, x2, y2, _ := parseXYWH(extractFragment(anno))
+			boxes = append(boxes, hocr.PageLineBox{ID: i + 1, Box: [4]int{x1, y1, x2 - x1, y2 - y1}})
+		}
+		lines, err := hocr.GroundedPageLines(response, int(img.Width), int(img.Height), boxes)
+		if err != nil {
+			return nil, permanentTranscriptionFailure("grounded OCR could not safely assign text to lines")
+		}
+		data, err := json.Marshal(map[string]any{"lines": lines})
+		if err != nil {
+			return nil, err
+		}
+		response = string(data)
+	}
 	return pageLineAssignments(response, items)
 }
 

@@ -605,6 +605,14 @@ func (s *Service) extractTranscriptionFromImageWithOperation(ctx context.Context
 		return "", fmt.Errorf("failed to transcribe image: %w", err)
 	}
 
+	if providerName == "lighton" {
+		if _, pageTask := ctx.Value(transcriptionTaskKey{}).(string); !pageTask {
+			text, err = GroundedText(text)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
 	text = strings.TrimSpace(text)
 	if text == "" || s.isRefusalOrIllegible(text) {
 		return "", ErrNoTranscription
@@ -958,7 +966,12 @@ func (s *Service) transcribeLines(ctx context.Context, imagePath string, lines [
 	if err != nil {
 		return nil, err
 	}
-	texts, err := PageLineTexts(response, len(boxes))
+	var texts []PageLineText
+	if providerName == "lighton" {
+		texts, err = GroundedPageLines(response, width, height, boxes)
+	} else {
+		texts, err = PageLineTexts(response, len(boxes))
+	}
 	if err != nil {
 		return nil, err
 	}

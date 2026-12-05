@@ -285,6 +285,12 @@ func New(cfg config.Config, configure ...Option) Registry {
 			return ""
 		}),
 	}
+	if c := cfg.LLM.Chandra; strings.TrimSpace(c.URL) != "" {
+		providerDescriptors = append(providerDescriptors, newProvider("chandra", "Chandra OCR 2", []string{"chandra2-bf16"}, "chandra2-bf16", ExecutionAdapter, Capabilities{SystemPrompt: true, Temperature: true}, CredentialSchema{}, exactEndpoint(c.URL, c.Audience), newChandraClient, nil, nil))
+	}
+	if c := cfg.LLM.Lighton; strings.TrimSpace(c.URL) != "" {
+		providerDescriptors = append(providerDescriptors, newProvider("lighton", "LightOnOCR 3 4B", []string{"lightonocr3-4b-bf16"}, "lightonocr3-4b-bf16", ExecutionAdapter, Capabilities{}, CredentialSchema{}, exactEndpoint(c.URL, c.Audience), newLightonClient, nil, nil))
+	}
 	if c := cfg.LLM.Mistral; len(c.Models) > 0 {
 		providerDescriptors = append(providerDescriptors, newProvider("mistral-ocr", "Mistral OCR", c.Models, c.Model, ExecutionAdapter, Capabilities{SystemPrompt: true}, apiKeySchema(), EndpointPolicy{Mode: EndpointVendor, ServerOwned: true, URL: valueOr(c.URL, "https://api.mistral.ai/v1/ocr")}, newMistralClient, nil, nil))
 	}
@@ -303,6 +309,9 @@ func New(cfg config.Config, configure ...Option) Registry {
 	for _, descriptor := range providerDescriptors {
 		if descriptor.ID == defaultProviderID {
 			descriptor.Limits.Retry = RetryPolicy{MaxAttempts: 6, BaseDelay: time.Second, MaxDelay: 30 * time.Second}
+		}
+		if descriptor.ID == "chandra" {
+			descriptor.Limits.Timeout = 5 * time.Minute
 		}
 		if descriptor.ID == "gemini" {
 			descriptor.outputTokenLimits = maps.Clone(cfg.LLM.Gemini.OutputTokenLimits)

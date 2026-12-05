@@ -58,7 +58,9 @@ All instruction-following transcription models send one full-page image plus a c
 existing line IDs and pixel boxes. The response contains only line IDs and
 text; Scribe retains the canonical geometry, hierarchy, language and extension
 properties. The same path serves whole-page enrichment. A request to enrich a
-single selected line still sends its crop. Mistral uses structured document annotations in one OCR request. Native Kraken retains its full-page OCR path.
+single selected line still sends its crop. Mistral uses structured document
+annotations. LightOn uses its native grounding mode; ambiguous block-to-line
+assignments fail without changes. Native Kraken retains its full-page OCR path.
 
 The shared task asks for visible text without modernizing character forms,
 correcting spelling, adding unwritten diacritics, or completing familiar text
@@ -81,3 +83,9 @@ the model to generate that many tokens. Exact cost depends on image resolution,
 prompt, output, thinking and retries. Compare billed usage and correction accuracy
 on the same checked pages before claiming a measured saving. The model's internal
 image resizing can still reduce tiny-text accuracy on dense pages.
+
+Whole-page Chandra OCR 2 is available for medieval manuscript transcription.
+Use HTR's Chandra presets and llama.cpp configuration to evaluate it on
+representative checked pages. The Cloud Run integration and first-release VM
+endpoint configuration are documented in
+[deployment](../operations/deployment.md#chandra-ocr-2).

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/providerregistry"
@@ -36,6 +37,12 @@ func systemContexts(cfg config.Config) []store.Context {
 		}
 	}
 	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", DocumentType: "manuscript", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
+	if strings.TrimSpace(cfg.LLM.Chandra.URL) != "" {
+		catalog = append(catalog, store.Context{Name: "Medieval manuscripts", DocumentType: "manuscript", Description: "Transcribe medieval manuscripts with Chandra OCR 2, preserving original spelling and abbreviations.", SegmentationModel: "kraken", TranscriptionProvider: "chandra", TranscriptionModel: "chandra2-bf16", SystemPrompt: cfg.LLM.DefaultSystemPrompt})
+	}
+	if strings.TrimSpace(cfg.LLM.Lighton.URL) != "" {
+		catalog = append(catalog, store.Context{Name: "Medieval manuscripts + LightOnOCR", DocumentType: "manuscript", Description: "Transcribe medieval manuscripts using LightOnOCR 3 1B.", SegmentationModel: "kraken", TranscriptionProvider: "lighton", TranscriptionModel: "lightonocr3-4b-bf16"})
+	}
 	return catalog
 }
 
