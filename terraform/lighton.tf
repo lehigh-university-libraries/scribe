@@ -45,7 +45,7 @@ resource "google_cloud_run_v2_service" "lighton" {
       }
       startup_probe {
         period_seconds    = 10
-        failure_threshold = 24
+        failure_threshold = 90
         timeout_seconds   = 1
         http_get {
           path = "/health"
