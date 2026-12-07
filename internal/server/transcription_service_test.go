@@ -185,15 +185,14 @@ func TestTranscriptionSegmentFailureState(t *testing.T) {
 		}
 	})
 
-	t.Run("all unreadable remains permanent", func(t *testing.T) {
+	t.Run("all unreadable completes as a blank page", func(t *testing.T) {
 		t.Parallel()
 		var state transcriptionSegmentFailureState
 		if immediate := state.record(fmt.Errorf("transcribe region: %w", errEmptyAnnotationTranscription)); immediate != nil {
 			t.Fatalf("record unreadable line = %v; want isolated failure", immediate)
 		}
-		var permanent permanentTranscriptionError
-		if err := state.finish(0, 2); !errors.As(err, &permanent) || err.Error() != "transcription provider returned no text" {
-			t.Fatalf("finish unreadable page = %v; want permanent no-text failure", err)
+		if err := state.finish(0, 2); err != nil {
+			t.Fatalf("finish unreadable page = %v; want blank-page success", err)
 		}
 	})
 

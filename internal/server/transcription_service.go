@@ -584,10 +584,9 @@ func (s transcriptionSegmentFailureState) finish(completed, failed int) error {
 	if completed > 0 || failed == 0 {
 		return nil
 	}
-	if s.retryWholeJob != nil {
-		return s.retryWholeJob
-	}
-	return permanentTranscriptionFailure("transcription provider returned no text")
+	// Lines that were all explicitly unreadable describe a page with no text,
+	// not a failed job. Only transient or unclassified failures retry.
+	return s.retryWholeJob
 }
 
 func (h *Handler) recordClaimedTranscriptionJobFailure(ctx context.Context, job *store.TranscriptionJob, err error) error {
@@ -1270,7 +1269,8 @@ func (h *Handler) segmentTranscriptionJobPage(
 		return nil, permanentTranscriptionFailure("segmentation produced invalid hOCR")
 	}
 	if len(parsedHOCR.Lines) == 0 {
-		return nil, permanentTranscriptionFailure("segmentation produced no line annotations")
+		// A blank page has no lines to transcribe; the job completes with no text.
+		return nil, nil
 	}
 	scope := fmt.Sprintf("transcription-job-%d-segmentation", job.ID)
 	items := buildLineAnnotations(scope, image.CanvasURI, parsedHOCR.Lines)

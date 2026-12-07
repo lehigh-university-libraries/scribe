@@ -288,3 +288,15 @@ func TestHostedOCRTranscribesEachLineCrop(t *testing.T) {
 		})
 	}
 }
+
+func TestPageTranscriptionWithNoTextLeavesEveryLineEmpty(t *testing.T) {
+	img, items := pageTranscriptionFixture()
+	ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) { return "", hocr.ErrNoTranscription }}
+	h := &Handler{ocr: ocr, imageRegionFetcher: func(context.Context, string, int, int, int, int) (string, func(), error) {
+		return "fixture", func() {}, nil
+	}}
+	result, err := h.transcribePageLines(context.Background(), img, store.Context{TranscriptionProvider: "gemini"}, items, 3, nil)
+	if err != nil || !reflect.DeepEqual(result, map[string]string{"line-a": "", "line-b": ""}) {
+		t.Fatalf("result=%v err=%v", result, err)
+	}
+}

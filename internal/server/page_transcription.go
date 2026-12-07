@@ -105,7 +105,13 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 	response, err := h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
 	if err != nil {
 		if errors.Is(err, hocr.ErrNoTranscription) {
-			return nil, permanentTranscriptionFailure("page transcription returned no text")
+			// A page with no legible text leaves every line empty; the job
+			// treats each as unreadable and completes rather than failing.
+			texts := make(map[string]string, len(items))
+			for _, item := range items {
+				texts[annStringValue(item.(map[string]any), "id")] = ""
+			}
+			return texts, nil
 		}
 		return nil, transcriptionJobFailureForSegment(err)
 	}
