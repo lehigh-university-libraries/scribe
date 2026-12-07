@@ -2,6 +2,7 @@ package providerregistry
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"strings"
@@ -41,7 +42,27 @@ func newChandraClient(descriptor Provider, model string) (providers.Client, erro
 		}
 	}
 	client, err := openai.NewClient(openai.Options{Endpoint: strings.TrimRight(endpoint.URL, "/") + "/v1/chat/completions", APIKey: key, HTTPClient: diagnosticHTTPClient(nil), Timeout: descriptor.Limits.Timeout, MaxOutputTokens: 8192, MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: descriptor.Limits.MaxResponseBytes})
-	return bindRegisteredModel(client, model, err)
+	bound, err := bindRegisteredModel(client, model, err)
+	if err != nil {
+		return nil, err
+	}
+	return blankCropClient{bound}, nil
+}
+
+// blankCropClient reports a successful reply with empty content as empty text.
+// The OpenAI-compatible adapter calls that an invalid response, but for an OCR
+// model reading one line crop it means the crop is blank; the caller then
+// isolates it as an unreadable line instead of failing the whole job. A reply
+// that did not decode has no effective model and stays an error.
+type blankCropClient struct{ providers.Client }
+
+func (c blankCropClient) Extract(ctx context.Context, request providers.Request) (providers.Result, error) {
+	result, err := c.Client.Extract(ctx, request)
+	var providerErr *providers.Error
+	if errors.As(err, &providerErr) && providerErr.Kind == providers.ErrorInvalidResponse && result.EffectiveModel != "" && strings.TrimSpace(result.Text) == "" {
+		return result, nil
+	}
+	return result, err
 }
 
 // LightOn's grounding mode returns page blocks with coordinates.

@@ -110,3 +110,27 @@ func TestLightonUsesGroundingAndRegisteredEndpoint(t *testing.T) {
 		t.Fatalf("result=%+v calls=%d err=%v", result, calls, err)
 	}
 }
+
+func TestHostedOCRTreatsEmptyReplyAsBlankCrop(t *testing.T) {
+	reply := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(reply))
+	}))
+	defer server.Close()
+	cfg := config.Config{}
+	cfg.LLM.Chandra.URL = server.URL
+	descriptor, _ := New(cfg).Provider("chandra")
+	client, err := descriptor.NewClient("chandra2-bf16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := providers.Request{Model: "chandra2-bf16", Prompt: "Transcribe.", Image: providers.Image{Data: []byte("image"), MediaType: "image/png"}}
+	reply = `{"model":"chandra2-bf16","choices":[{"finish_reason":"stop","message":{"content":""}}]}`
+	if result, err := client.Extract(context.Background(), request); err != nil || result.Text != "" {
+		t.Fatalf("empty reply: result=%+v err=%v", result, err)
+	}
+	reply = `not json`
+	if _, err := client.Extract(context.Background(), request); err == nil {
+		t.Fatal("malformed reply accepted")
+	}
+}
