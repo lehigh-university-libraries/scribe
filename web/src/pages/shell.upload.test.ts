@@ -182,6 +182,7 @@ async function setupShell(
 describe("annotation upload actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(listTranscriptionJobPage).mockResolvedValue({ jobs: [], nextPageToken: "" });
   });
 
   it("shows the workspace transcription backlog", async () => {
@@ -197,12 +198,19 @@ describe("annotation upload actions", () => {
     vi.mocked(listTranscriptionJobPage).mockResolvedValue({ jobs: [{ id: 42n, itemImageId: 7n, contextId: 9n, errorMessage: "Provider failed" } as never], nextPageToken: "" });
     vi.mocked(createTranscriptionJob).mockResolvedValue(43n);
     await setupShell();
+    await waitFor(() => expect(document.getElementById("failed-toggle")).not.toBeNull());
     document.getElementById("failed-toggle")?.click();
     await waitFor(() => expect(document.querySelector("[data-retry-job='42']")).not.toBeNull());
     expect(listTranscriptionJobPage).toHaveBeenCalledWith(0n, 50, "", true);
     (document.querySelector("[data-retry-job='42']") as HTMLButtonElement).click();
     await waitFor(() => expect(createTranscriptionJob).toHaveBeenCalledWith(7n, 9n, true));
     await waitFor(() => expect(document.getElementById("transcription-queue")?.textContent).toContain("Retry started"));
+  });
+
+  it("hides the failed jobs control when no jobs need attention", async () => {
+    await setupShell();
+    expect(listTranscriptionJobPage).toHaveBeenCalledWith(0n, 1, "", true);
+    expect(document.getElementById("failed-toggle")).toBeNull();
   });
 
   it("renders the library before the transcription queue finishes loading", async () => {

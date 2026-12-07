@@ -78,7 +78,7 @@ export function useEditorPublish({
       if (result.outcome === 'timeout') {
         setStatusMessage('Publish timed out because no result was received. Try again.');
       } else {
-        setStatusMessage(result.ok ? 'Edits published.' : 'Publish failed.');
+        setStatusMessage(result.ok ? 'Published. Repository delivery is queued.' : 'Publish failed.');
       }
       return result.ok;
     } finally {

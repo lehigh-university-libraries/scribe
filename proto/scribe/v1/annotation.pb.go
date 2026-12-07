@@ -1070,8 +1070,10 @@ type PublishItemImageEditsRequest struct {
 	// The draft revision the caller just saved. Publication fails explicitly if
 	// a newer correction was committed before this transaction acquired its lock.
 	ExpectedRevision uint64 `protobuf:"varint,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Queue delivery even when this revision was already published.
+	Redeliver     bool `protobuf:"varint,3,opt,name=redeliver,proto3" json:"redeliver,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PublishItemImageEditsRequest) Reset() {
@@ -1116,6 +1118,13 @@ func (x *PublishItemImageEditsRequest) GetExpectedRevision() uint64 {
 		return x.ExpectedRevision
 	}
 	return 0
+}
+
+func (x *PublishItemImageEditsRequest) GetRedeliver() bool {
+	if x != nil {
+		return x.Redeliver
+	}
+	return false
 }
 
 type PublishItemImageEditsResponse struct {
@@ -2081,12 +2090,13 @@ const file_scribe_v1_annotation_proto_rawDesc = "" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\vitemImageId\x12 \n" +
 	"\x02id\x18\x02 \x01(\tB\x10\xbaH\r\xc8\x01\x01r\b2\x06.*\\S.*R\x02id\"@\n" +
 	"\x15GetAnnotationResponse\x12'\n" +
-	"\x0fannotation_json\x18\x01 \x01(\tR\x0eannotationJson\"\x87\x01\n" +
+	"\x0fannotation_json\x18\x01 \x01(\tR\x0eannotationJson\"\xa5\x01\n" +
 	"\x1cPublishItemImageEditsRequest\x12.\n" +
 	"\ritem_image_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\vitemImageId\x127\n" +
 	"\x11expected_revision\x18\x02 \x01(\x04B\n" +
-	"\xbaH\a\xc8\x01\x012\x02 \x00R\x10expectedRevision\"\x85\x02\n" +
+	"\xbaH\a\xc8\x01\x012\x02 \x00R\x10expectedRevision\x12\x1c\n" +
+	"\tredeliver\x18\x03 \x01(\bR\tredeliver\"\x85\x02\n" +
 	"\x1dPublishItemImageEditsResponse\x12\"\n" +
 	"\ritem_image_id\x18\x01 \x01(\x04R\vitemImageId\x12\x1d\n" +
 	"\n" +

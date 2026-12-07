@@ -144,7 +144,7 @@ describe("renderEditor", () => {
     window.history.replaceState({}, "", "/editor?itemId=book&itemImageId=22&workspace_id=2");
     mocks.getOCRRun.mockRejectedValue(new ConnectError("ocr run not found", Code.NotFound));
     mocks.getEditorManifest.mockResolvedValue({
-      item: { id: "book", images: [22n, 23n].map((id) => ({ id, canvasUri: `https://example.test/canvas/${id}`, imageUrl: `https://example.test/page-${id}.jpg` })) },
+      item: { id: "book", name: "A manuscript", sourceUrl: "https://preserve.lehigh.edu/node/453354/book-manifest", images: [22n, 23n].map((id) => ({ id, canvasUri: `https://example.test/canvas/${id}`, imageUrl: `https://example.test/page-${id}.jpg` })) },
       manifestJSON: "{}",
       selectedCanvasId: "https://example.test/canvas/22",
     });
@@ -161,6 +161,8 @@ describe("renderEditor", () => {
     expect(mocks.getTranscriptionJob).toHaveBeenCalledWith(91n);
     expect(document.querySelector("#editor-recovery-retry")).toBeNull();
     expect(document.getElementById("editor-meta")?.textContent).toContain("image 22");
+    expect(document.getElementById("editor-item-title")?.textContent).toBe("A manuscript");
+    expect((document.getElementById("editor-source") as HTMLAnchorElement).href).toBe("https://preserve.lehigh.edu/node/453354");
 
     document.dispatchEvent(new CustomEvent("scribe:active-canvas", {
       detail: { canvasId: "https://example.test/canvas/23", itemImageId: "23", windowId: "scribe-editor-window" },

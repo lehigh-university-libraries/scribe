@@ -617,7 +617,7 @@ export default function ScribeActionPanel({
                   />
                   <ToolbarAction
                     title="Publish edits"
-                    label="Publish"
+                    label="Publish to repository"
                     icon={PublishOutlinedIcon}
                     color="success"
                     keyShortcuts="Alt+P"

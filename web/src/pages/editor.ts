@@ -2287,6 +2287,17 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
         "The loaded item identity does not match the editor route.",
       );
     }
+    const title = document.getElementById("editor-item-title");
+    if (title) title.textContent = editorManifest.item.name || editorManifest.item.id || "Editor";
+    const sourceLink = document.getElementById("editor-source") as HTMLAnchorElement | null;
+    try {
+      const source = new URL(editorManifest.item.sourceUrl);
+      if (source.protocol === "https:" && !source.username && !source.password && /^\/node\/[1-9]\d*\/book-manifest\/?$/u.test(source.pathname)) {
+        source.pathname = source.pathname.replace(/\/book-manifest\/?$/u, "");
+        source.search = ""; source.hash = "";
+        if (sourceLink) { sourceLink.href = source.href; sourceLink.classList.remove("hidden"); }
+      }
+    } catch { /* Imported items need not have a repository manifest URL. */ }
     canvasImageRegistry = createCanvasImageRegistry(editorManifest.item.images);
     if (!canvasImageRegistry.hasItemImageId(runItemImageID)) {
       throw new Error("The selected item image is not part of this item.");

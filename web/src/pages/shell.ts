@@ -97,6 +97,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   let disposed = false;
   let queueGeneration = 0;
   let failedJobs: TranscriptionJobSummary[] | null = null;
+  let failedAvailable = false;
+  let failedCheckGeneration = 0;
   let failedNextPage = "";
   let failedLoading = false;
   let failedError = "";
@@ -129,8 +131,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included. Pages transcribed counts pages with OCR text, including hOCR imports.</p>
     ` : html`<h2 class="text-lg font-semibold">Transcription</h2><p class="mt-2 text-sm text-muted-foreground">Transcription status unavailable.</p>`);
     const section = document.createElement("div");
-    setHTML(section, html`<div class="mt-4 border-t border-border pt-3"><button id="failed-toggle" class="${buttons}" type="button" aria-expanded="${failedJobs !== null}">${failedJobs === null ? "Show failed jobs" : "Hide failed jobs"}</button>
-      ${failedJobs !== null ? html`<p class="mt-2 text-sm" role="status">${failedError || (failedLoading ? "Loading…" : failedJobs.length ? "" : "No failed jobs.")}</p><ul class="mt-2 grid gap-2">${failedJobs.map((job) => html`<li class="rounded border border-border p-2 text-sm"><p>Page ${job.itemImageId.toString()} · ${job.errorMessage || "Transcription failed"}</p>${canWriteWorkspace(state) ? html`<button type="button" class="${buttons} mt-2" data-retry-job="${job.id.toString()}"${failedLoading ? " disabled" : ""}>Retry</button>` : ""}</li>`)}</ul>${failedNextPage ? html`<button id="failed-more" class="${buttons} mt-2" type="button"${failedLoading ? " disabled" : ""}>Load more failures</button>` : ""}` : ""}</div>`);
+    setHTML(section, failedAvailable || failedJobs !== null ? html`<div class="mt-4 border-t border-border pt-3"><button id="failed-toggle" class="${buttons}" type="button" aria-expanded="${failedJobs !== null}">${failedJobs === null ? "Show failed jobs" : "Hide failed jobs"}</button>
+      ${failedJobs !== null ? html`<p class="mt-2 text-sm" role="status">${failedError || (failedLoading ? "Loading…" : failedJobs.length ? "" : "No failed jobs.")}</p><ul class="mt-2 grid gap-2">${failedJobs.map((job) => html`<li class="rounded border border-border p-2 text-sm"><p>Page ${job.itemImageId.toString()} · ${job.errorMessage || "Transcription failed"}</p>${canWriteWorkspace(state) ? html`<button type="button" class="${buttons} mt-2" data-retry-job="${job.id.toString()}"${failedLoading ? " disabled" : ""}>Retry</button>` : ""}</li>`)}</ul>${failedNextPage ? html`<button id="failed-more" class="${buttons} mt-2" type="button"${failedLoading ? " disabled" : ""}>Load more failures</button>` : ""}` : ""}</div>` : html``);
     target.append(section);
     section.querySelector("#failed-toggle")?.addEventListener("click", () => {
       if (failedJobs !== null) { failedGeneration++; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = ""; renderQueue(); }
@@ -147,6 +149,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
         await createTranscriptionJob(job.itemImageId, job.contextId, true);
         if (generation !== failedGeneration) return;
         failedJobs = (failedJobs ?? []).filter((entry) => entry.itemImageId !== job.itemImageId);
+        void checkFailedJobs();
         failedError = `Retry started for page ${job.itemImageId}.`;
         void refreshQueue();
       } catch (error) {
@@ -156,6 +159,22 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
         if (generation === failedGeneration) { failedLoading = false; renderQueue(); }
       }
     }));
+  }
+
+  async function checkFailedJobs(): Promise<void> {
+    const generation = ++failedCheckGeneration;
+    const workspaceID = state.currentWorkspaceId;
+    try {
+      const page = await listTranscriptionJobPage(0n, 1, "", true);
+      if (generation !== failedCheckGeneration || workspaceID !== state.currentWorkspaceId || disposed) return;
+      failedAvailable = page.jobs.length > 0;
+      renderQueue();
+    } catch {
+      if (generation === failedCheckGeneration && workspaceID === state.currentWorkspaceId && !disposed) {
+        failedAvailable = false;
+        renderQueue();
+      }
+    }
   }
 
   async function loadFailedJobs(token = ""): Promise<void> {
@@ -274,7 +293,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   function selectCurrentWorkspace(workspaceId: string | number | bigint | null | undefined): string {
     const nextWorkspaceId = applyWorkspaceToLocation(workspaceId);
     if (nextWorkspaceId !== state.currentWorkspaceId) {
-      failedGeneration++; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = "";
+      failedGeneration++; failedCheckGeneration++; failedAvailable = false; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = "";
       invalidatePendingAPIKeyCreation();
       state.queue = null;
     }
@@ -445,6 +464,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       state.itemsLoadingMore = false;
     }
     void refreshQueue();
+    void checkFailedJobs();
     const [items, contexts, catalog] = await Promise.allSettled([listItemPage(query, "", listController.signal), listContexts(), getModelCatalog()]);
     if (refreshGeneration !== itemListGeneration) return;
     if (itemListAbortController === listController) itemListAbortController = undefined;

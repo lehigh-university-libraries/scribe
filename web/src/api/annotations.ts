@@ -169,6 +169,7 @@ export async function publishItemImageEdits(
 }> {
   const resp = await client().publishItemImageEdits({
     expectedRevision: BigInt(expectedRevision),
+    redeliver: true,
     itemImageId: BigInt(itemImageId),
   });
   return {

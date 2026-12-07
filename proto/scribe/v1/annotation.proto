@@ -154,6 +154,8 @@ message PublishItemImageEditsRequest {
     (buf.validate.field).required = true,
     (buf.validate.field).uint64.gt = 0
   ];
+  // Queue delivery even when this revision was already published.
+  bool redeliver = 3;
 }
 
 message PublishItemImageEditsResponse {

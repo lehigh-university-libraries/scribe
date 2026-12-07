@@ -79,6 +79,7 @@ type PublishedAnnotationPage struct {
 // durable CloudEvent and webhook deliveries in the same transaction.
 type AnnotationPublicationOptions struct {
 	ExpectedRevision  uint64
+	Redeliver         bool
 	PublishedByUserID *uint64
 	EventID           string
 	EventType         string
@@ -408,6 +409,31 @@ func (s *AnnotationStore) PublishPage(
 		return PublishedAnnotationPage{}, fmt.Errorf("publish annotation page: %w", err)
 	}
 
+	queueEvent := func(publishedAt time.Time) error {
+		if strings.TrimSpace(options.EventID) == "" {
+			return nil
+		}
+		item, err := queries.GetItemForWorkspace(ctx, itemID, workspaceID)
+		if err != nil {
+			return fmt.Errorf("load annotation publication item: %w", err)
+		}
+		bodyJSON, err := publicationEventJSON(canonical, publishedAt, options, item)
+		if err != nil {
+			return fmt.Errorf("encode annotation publication event: %w", err)
+		}
+		eventType := strings.TrimSpace(options.EventType)
+		if eventType == "" {
+			eventType = "dev.scribe.annotations.published"
+		}
+		if err := queries.InsertEventOutbox(ctx, options.EventID, eventType, nullableUint64(workspaceID), nullableString(options.Subject), bodyJSON); err != nil {
+			return fmt.Errorf("insert annotation publication event: %w", err)
+		}
+		if err := queries.InsertWorkspaceWebhookDeliveries(ctx, options.EventID); err != nil {
+			return fmt.Errorf("insert annotation publication webhook: %w", err)
+		}
+		return nil
+	}
+
 	existing, existingErr := queries.GetPublishedAnnotationPageForUpdate(ctx, db.GetPublishedAnnotationPageForUpdateParams{
 		WorkspaceID: workspaceID,
 		ItemImageID: itemImageID,
@@ -415,6 +441,11 @@ func (s *AnnotationStore) PublishPage(
 	existingFound := existingErr == nil
 	if existingErr == nil {
 		if existing.PublishedRevision == canonical.Revision {
+			if options.Redeliver {
+				if err := queueEvent(existing.PublishedAt); err != nil {
+					return PublishedAnnotationPage{}, err
+				}
+			}
 			if err := tx.Commit(); err != nil {
 				return PublishedAnnotationPage{}, fmt.Errorf("commit idempotent annotation publication: %w", err)
 			}
@@ -485,25 +516,8 @@ func (s *AnnotationStore) PublishPage(
 	}); err != nil {
 		return PublishedAnnotationPage{}, fmt.Errorf("queue published item Manifest projection: %w", err)
 	}
-	if strings.TrimSpace(options.EventID) != "" {
-		item, err := queries.GetItemForWorkspace(ctx, itemID, workspaceID)
-		if err != nil {
-			return PublishedAnnotationPage{}, fmt.Errorf("load annotation publication item: %w", err)
-		}
-		bodyJSON, err := publicationEventJSON(canonical, publishedAt, options, item)
-		if err != nil {
-			return PublishedAnnotationPage{}, fmt.Errorf("encode annotation publication event: %w", err)
-		}
-		eventType := strings.TrimSpace(options.EventType)
-		if eventType == "" {
-			eventType = "dev.scribe.annotations.published"
-		}
-		if err := queries.InsertEventOutbox(ctx, options.EventID, eventType, nullableUint64(workspaceID), nullableString(options.Subject), bodyJSON); err != nil {
-			return PublishedAnnotationPage{}, fmt.Errorf("insert annotation publication event: %w", err)
-		}
-		if err := queries.InsertWorkspaceWebhookDeliveries(ctx, options.EventID); err != nil {
-			return PublishedAnnotationPage{}, fmt.Errorf("insert annotation publication webhook: %w", err)
-		}
+	if err := queueEvent(publishedAt); err != nil {
+		return PublishedAnnotationPage{}, err
 	}
 	stored, err := queries.GetPublishedAnnotationPageForUpdate(ctx, db.GetPublishedAnnotationPageForUpdateParams{
 		WorkspaceID: workspaceID,

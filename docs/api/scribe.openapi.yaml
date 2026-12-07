@@ -4791,6 +4791,10 @@ components:
           description: |-
             The draft revision the caller just saved. Publication fails explicitly if
              a newer correction was committed before this transaction acquired its lock.
+        redeliver:
+          type: boolean
+          title: redeliver
+          description: Queue delivery even when this revision was already published.
       title: PublishItemImageEditsRequest
       required:
         - itemImageId

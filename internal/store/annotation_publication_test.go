@@ -230,6 +230,17 @@ WHERE event_id = ?`, eventID).Scan(&eventWorkspaceID, &eventType, &eventBody); e
 		t.Fatalf("idempotent publication emitted %d events, want 0", idempotentEventCount)
 	}
 
+	redeliveryID := "publication-redelivery-" + suffix
+	redelivered, err := annotationStore.PublishPage(ctx, workspaceA, imageA, store.AnnotationPublicationOptions{
+		ExpectedRevision: draft.Revision, EventID: redeliveryID, Redeliver: true,
+	})
+	if err != nil || redelivered.NewlyPublished {
+		t.Fatalf("redeliver published revision: newly published = %t, err = %v", redelivered.NewlyPublished, err)
+	}
+	if err := database.QueryRowContext(ctx, `SELECT COUNT(*) FROM webhook_deliveries WHERE event_id = ?`, redeliveryID).Scan(&deliveryCount); err != nil || deliveryCount != 1 {
+		t.Fatalf("redelivery webhook count = %d, err = %v; want 1", deliveryCount, err)
+	}
+
 	draft.Payload = replacePageText(t, draft.Payload, "unpublished second draft")
 	secondDraft, err := annotationStore.SavePage(ctx, draft, draft.Revision)
 	if err != nil {

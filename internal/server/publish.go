@@ -25,6 +25,7 @@ func (h *Handler) PublishItemImageEdits(ctx context.Context, req *scribev1.Publi
 	}
 	published, err := h.annotations.PublishPage(ctx, h.currentWorkspaceID(ctx), itemImageID, store.AnnotationPublicationOptions{
 		ExpectedRevision:  req.GetExpectedRevision(),
+		Redeliver:         req.GetRedeliver(),
 		PublishedByUserID: publishedBy,
 		EventID:           uuid.NewString(),
 		EventType:         "dev.scribe.annotations.published",
