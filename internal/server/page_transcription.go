@@ -82,21 +82,20 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 	if err != nil {
 		return nil, err
 	}
-	fetch := h.imageRegionFetcher
-	if fetch == nil {
-		fetch = fetchImageRegionToTemp
-	}
-	var contextID *uint64
-	if pctx.ID > 0 {
-		contextID = &pctx.ID
-	}
-	ctx = hocr.WithProviderCallMetadata(ctx, workspaceID, "", &img.ID, contextID)
-	ctx = h.contextWithProviderSecret(ctx, workspaceID, userID, pctx.TranscriptionProvider)
-	ctx = hocr.WithTranscriptionOptions(ctx, pctx.SystemPrompt, pctx.Temperature)
+	ctx = h.transcriptionProviderContext(ctx, img, pctx, workspaceID, userID)
 	if hocr.PerLineProvider(pctx.TranscriptionProvider) {
-		return h.transcribeLineCrops(ctx, img, pctx, items, fetch)
+		texts := make(map[string]string, len(items))
+		for _, item := range items {
+			anno := item.(map[string]any)
+			enriched, err := h.transcribeLineCrop(ctx, img, pctx, anno)
+			if err != nil {
+				return nil, transcriptionJobFailureForSegment(err)
+			}
+			texts[annStringValue(anno, "id")] = enriched
+		}
+		return texts, nil
 	}
-	path, cleanup, err := fetch(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
+	path, cleanup, err := h.regionFetcher()(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
 	if err != nil {
 		return nil, fmt.Errorf("fetch transcription page: %w", err)
 	}
@@ -118,47 +117,69 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 	return pageLineAssignments(response, items)
 }
 
-// transcribeLineCrops sends one cropped line per request and returns the same
-// id→annotation map as a page request. An unreadable crop maps to "" and is
-// isolated to its line; any other failure fails the attempt.
-func (h *Handler) transcribeLineCrops(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, fetch func(context.Context, string, int, int, int, int) (string, func(), error)) (map[string]string, error) {
-	texts := make(map[string]string, len(items))
-	for _, item := range items {
-		anno := item.(map[string]any)
-		id := annStringValue(anno, "id")
-		x1, y1, x2, y2, err := parseXYWH(extractFragment(anno))
-		if err != nil {
-			return nil, errors.New("invalid page transcription geometry")
-		}
-		text, err := func() (string, error) {
-			path, cleanup, err := fetch(ctx, img.ImageURL, x1, y1, x2, y2)
-			if err != nil {
-				return "", fmt.Errorf("fetch transcription line: %w", err)
-			}
-			defer cleanup()
-			return h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
-		}()
-		text = strings.TrimSpace(text)
-		if errors.Is(err, hocr.ErrNoTranscription) || (err == nil && text == "") {
-			texts[id] = ""
-			continue
-		}
-		if err != nil {
-			return nil, transcriptionJobFailureForSegment(err)
-		}
-		updated, err := cloneAnnotation(anno)
-		if err != nil {
-			return nil, err
-		}
-		updated["body"] = textBodyWithValue(updated["body"], text)
-		clearFirstTextualBodyIdentity(updated["body"])
-		data, err := json.Marshal(updated)
-		if err != nil {
-			return nil, err
-		}
-		texts[id] = string(data)
+func (h *Handler) regionFetcher() func(context.Context, string, int, int, int, int) (string, func(), error) {
+	if h.imageRegionFetcher != nil {
+		return h.imageRegionFetcher
 	}
-	return texts, nil
+	return fetchImageRegionToTemp
+}
+
+// transcriptionProviderContext attaches audit metadata, the provider secret,
+// and context options for every provider call made for this image.
+func (h *Handler) transcriptionProviderContext(ctx context.Context, img store.ItemImage, pctx store.Context, workspaceID uint64, userID *uint64) context.Context {
+	var contextID *uint64
+	if pctx.ID > 0 {
+		contextID = &pctx.ID
+	}
+	ctx = hocr.WithProviderCallMetadata(ctx, workspaceID, "", &img.ID, contextID)
+	ctx = h.contextWithProviderSecret(ctx, workspaceID, userID, pctx.TranscriptionProvider)
+	return hocr.WithTranscriptionOptions(ctx, pctx.SystemPrompt, pctx.Temperature)
+}
+
+// transcribeJobLineCrop transcribes one line for a transcription job, holding
+// provider capacity only for that request.
+func (h *Handler) transcribeJobLineCrop(ctx context.Context, img store.ItemImage, pctx store.Context, line any, workspaceID uint64) (string, error) {
+	anno, ok := line.(map[string]any)
+	if !ok {
+		return "", errors.New("invalid page transcription target")
+	}
+	release, err := h.processingLimiter.Acquire(ctx, workspaceID, processingLimitProvider(pctx))
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return h.transcribeLineCrop(h.transcriptionProviderContext(ctx, img, pctx, workspaceID, nil), img, pctx, anno)
+}
+
+// transcribeLineCrop sends one cropped line and returns its updated annotation
+// JSON. An unreadable crop returns "" with no error; other failures are
+// returned unclassified so the caller decides whether they fail the line.
+func (h *Handler) transcribeLineCrop(ctx context.Context, img store.ItemImage, pctx store.Context, anno map[string]any) (string, error) {
+	x1, y1, x2, y2, err := parseXYWH(extractFragment(anno))
+	if err != nil {
+		return "", errors.New("invalid page transcription geometry")
+	}
+	path, cleanup, err := h.regionFetcher()(ctx, img.ImageURL, x1, y1, x2, y2)
+	if err != nil {
+		return "", fmt.Errorf("fetch transcription line: %w", err)
+	}
+	defer cleanup()
+	text, err := h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
+	text = strings.TrimSpace(text)
+	if errors.Is(err, hocr.ErrNoTranscription) || (err == nil && text == "") {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	updated, err := cloneAnnotation(anno)
+	if err != nil {
+		return "", err
+	}
+	updated["body"] = textBodyWithValue(updated["body"], text)
+	clearFirstTextualBodyIdentity(updated["body"])
+	data, err := json.Marshal(updated)
+	return string(data), err
 }
 
 func (h *Handler) enrichPageWithAssignments(ctx context.Context, imageID uint64, payload string, pctx store.Context) (string, error) {

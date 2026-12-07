@@ -204,13 +204,18 @@ func TestTranscriptionSegmentFailureState(t *testing.T) {
 		}
 	})
 
-	t.Run("permanent provider failure remains immediate", func(t *testing.T) {
+	t.Run("permanent provider failure is isolated to its line", func(t *testing.T) {
 		t.Parallel()
 		var state transcriptionSegmentFailureState
+		if immediate := state.record(fmt.Errorf("provider rejected: %w", hocr.ErrPermanentProviderRequest)); immediate != nil {
+			t.Fatalf("record permanent provider failure = %v; want isolated failure", immediate)
+		}
+		if err := state.finish(1, 1); err != nil {
+			t.Fatalf("finish partial success = %v; want commit", err)
+		}
 		var permanent permanentTranscriptionError
-		err := state.record(fmt.Errorf("provider rejected: %w", hocr.ErrPermanentProviderRequest))
-		if !errors.As(err, &permanent) {
-			t.Fatalf("record permanent provider failure = %v; want permanent disposition", err)
+		if err := state.finish(0, 2); !errors.As(err, &permanent) {
+			t.Fatalf("finish zero success = %v; want permanent failure", err)
 		}
 	})
 }

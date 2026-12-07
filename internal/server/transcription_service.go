@@ -557,12 +557,12 @@ func transcriptionJobFailureForSegment(err error) error {
 	}
 }
 
-// transcriptionSegmentFailureState delays retryable and unclassified line
-// failures until every line has been attempted. A partially useful page can
-// then commit once, while a wholly transient attempt still follows the job's
-// bounded retry policy.
+// transcriptionSegmentFailureState isolates every line failure until all lines
+// have been attempted. Any successful line commits the page; the job fails
+// only when no line succeeded, and the first recorded failure decides whether
+// it retries (transient) or stops (permanent).
 type transcriptionSegmentFailureState struct {
-	retryWholeJob error
+	firstFailure error
 }
 
 func (s *transcriptionSegmentFailureState) record(err error) error {
@@ -570,12 +570,11 @@ func (s *transcriptionSegmentFailureState) record(err error) error {
 	if jobFailure == nil {
 		return nil
 	}
-	var permanent permanentTranscriptionError
-	if errors.Is(jobFailure, context.Canceled) || errors.As(jobFailure, &permanent) {
+	if errors.Is(jobFailure, context.Canceled) {
 		return jobFailure
 	}
-	if s.retryWholeJob == nil {
-		s.retryWholeJob = jobFailure
+	if s.firstFailure == nil {
+		s.firstFailure = jobFailure
 	}
 	return nil
 }
@@ -585,8 +584,8 @@ func (s transcriptionSegmentFailureState) finish(completed, failed int) error {
 		return nil
 	}
 	// Lines that were all explicitly unreadable describe a page with no text,
-	// not a failed job. Only transient or unclassified failures retry.
-	return s.retryWholeJob
+	// not a failed job.
+	return s.firstFailure
 }
 
 func (h *Handler) recordClaimedTranscriptionJobFailure(ctx context.Context, job *store.TranscriptionJob, err error) error {
@@ -998,7 +997,8 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	// Read the page once and assign text to the existing line IDs.
 	// Completed checkpoints are excluded from the request on recovery.
 	var pageTranscriptions map[string]string
-	if completed < total {
+	perLine := hocr.PerLineProvider(pctx.TranscriptionProvider)
+	if completed < total && !perLine {
 		pending := make([]any, 0, total-completed)
 		for _, entry := range lines {
 			if !restored[entry.id] {
@@ -1065,7 +1065,12 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			progressMu.Unlock()
 
 			enriched := pageTranscriptions[entry.id]
-			if enriched == "" {
+			if perLine {
+				// Hosted OCR reads one line crop per request, inside this loop,
+				// so each line is checkpointed and published as it finishes.
+				enriched, err = h.transcribeJobLineCrop(workCtx, img, pctx, pageItems[entry.position], workspaceID)
+			}
+			if err == nil && enriched == "" {
 				err = errEmptyAnnotationTranscription
 			}
 			if err == nil {

@@ -191,8 +191,9 @@ Letters default or rewrite workspace-owned contexts.
 
 Chandra and LightOn do not follow the page-level JSON line-assignment task
 that other providers use, so Scribe sends them one cropped canonical line per
-request. The text maps to its line ID by construction. An unreadable crop
-fails only that line. Because the services allow one concurrent request, a
+request. The text maps to its line ID by construction. Each line is checkpointed and
+published to the editor as it finishes, and a failed or unreadable crop fails
+only that line. Because the services allow one concurrent request, a
 warm page of 100 lines takes roughly one to two minutes. Evaluate
 transcription accuracy on representative medieval pages
 before drawing quality conclusions. Model

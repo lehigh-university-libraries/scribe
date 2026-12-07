@@ -300,3 +300,43 @@ func TestPageTranscriptionWithNoTextLeavesEveryLineEmpty(t *testing.T) {
 		t.Fatalf("result=%v err=%v", result, err)
 	}
 }
+
+func TestHostedOCRJobCommitsEachLineAndIsolatesFailures(t *testing.T) {
+	// openTestDB intentionally skips this integration case without TEST_DSN.
+	openTestDB(t)
+	old := config.Get()
+	cfg := old.Config
+	cfg.LLM.Chandra.URL = "http://127.0.0.1:1"
+	cfg.LLM.LineTranscribeConcurrency = 1
+	config.Init(config.Runtime{Config: cfg})
+	t.Cleanup(func() { config.Init(old) })
+	ocr := &checkpointOCR{transcribe: func(_ context.Context, call int) (string, error) {
+		if call == 2 {
+			return "", fmt.Errorf("provider rejected: %w", hocr.ErrPermanentProviderRequest)
+		}
+		return fmt.Sprintf("crop %d", call), nil
+	}}
+	h, id := checkpointJobWithProvider(t, ocr, 1, 3, "chandra", "chandra2-bf16")
+	ctx := context.Background()
+	job, err := h.transcriptionJobs.ClaimPendingByID(ctx, id)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err = h.processTranscriptionJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if ocr.calls.Load() != 3 {
+		t.Fatalf("calls=%d; want one per line", ocr.calls.Load())
+	}
+	after, err := h.annotations.LoadPage(ctx, job.WorkspaceID, job.ItemImageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(after.Payload, "crop 1") || !strings.Contains(after.Payload, "original second") || !strings.Contains(after.Payload, "crop 3") {
+		t.Fatalf("page=%s", after.Payload)
+	}
+	completed, err := h.transcriptionJobs.Get(ctx, id)
+	if err != nil || completed.CompletedSegments != 2 || completed.FailedSegments != 1 || completed.Status != store.TranscriptionJobStatusCompleted {
+		t.Fatalf("job=%+v err=%v", completed, err)
+	}
+}

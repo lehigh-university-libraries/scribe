@@ -55,13 +55,14 @@ all active calls finish. Cancellation stops scheduling useful work and joins
 every started call before returning; no cloud work continues outside the
 request.
 
-Line transcription attempts every segment before deciding whether a
-retryable or unclassified line failure should retry the page. If at least one
-line succeeds, the worker commits the partial page once, records the failed
+Line transcription attempts every segment before deciding the page outcome;
+no single line failure, including a permanent provider error, stops the job. If
+at least one line succeeds, the worker commits the partial page once, records the failed
 line count, and leaves each failed line's canonical subtree unchanged. A
 retry after an interrupted attempt reuses checkpointed successes. An attempt
-with no successful results follows the bounded retry policy; cancellation and
-permanent provider failures still stop immediately. A call interrupted before
+with no successful results fails or retries according to its first line
+failure; a page whose lines were all unreadable completes with no text.
+Cancellation still stops immediately. A call interrupted before
 its result is checkpointed may run again; provider execution is not exactly-once.
 
 Batch cancellation uses that same boundary: the batch, its active jobs, and
