@@ -187,12 +187,14 @@ When that endpoint is configured, startup seeds **Medieval manuscripts + Chandra
 provider `chandra`, model `chandra2-bf16`, Kraken line geometry and the manuscript
 profile. This is the preferred medieval context; the separate Gemini and
 CATMuS contexts remain available for comparison. It does not change the global
-Letters default or rewrite workspace-owned contexts. Page processing makes one
-recognition request and assigns text back to canonical line IDs; single-line
-correction still transcribes the selected crop.
+Letters default or rewrite workspace-owned contexts.
 
-The shared task uses a compact JSON line-assignment response. Evaluate
-transcription and line assignment accuracy on representative medieval pages
+Chandra and LightOn do not follow the page-level JSON line-assignment task
+that other providers use, so Scribe sends them one cropped canonical line per
+request. The text maps to its line ID by construction. An unreadable crop
+fails only that line. Because the services allow one concurrent request, a
+warm page of 100 lines takes roughly one to two minutes. Evaluate
+transcription accuracy on representative medieval pages
 before drawing quality conclusions. Model
 startup requires a GPU runtime; building the image verifies artifacts but does
 not establish GPU inference health. Check authenticated `/health` and the
@@ -210,7 +212,6 @@ Both hosted readers also have letter and newspaper presets with Kraken or
 layout-assisted Kraken line segmentation. The reprocessing selector displays
 the segmentor for each context.
 
-LightOn uses its native grounding mode in one page request. Scribe maps blocks
-to detected physical lines only when their geometry and line breaks permit
-unambiguous matching. Other pages fail without modifying annotations; evaluate
-coverage and accuracy on representative manuscripts before relying on it.
+LightOn runs in its native grounding mode on each line crop; Scribe keeps the
+block text, or the plain text when a crop returns no block header. Evaluate
+accuracy on representative manuscripts before relying on it.

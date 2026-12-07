@@ -86,11 +86,6 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 	if fetch == nil {
 		fetch = fetchImageRegionToTemp
 	}
-	path, cleanup, err := fetch(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
-	if err != nil {
-		return nil, fmt.Errorf("fetch transcription page: %w", err)
-	}
-	defer cleanup()
 	var contextID *uint64
 	if pctx.ID > 0 {
 		contextID = &pctx.ID
@@ -98,6 +93,14 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 	ctx = hocr.WithProviderCallMetadata(ctx, workspaceID, "", &img.ID, contextID)
 	ctx = h.contextWithProviderSecret(ctx, workspaceID, userID, pctx.TranscriptionProvider)
 	ctx = hocr.WithTranscriptionOptions(ctx, pctx.SystemPrompt, pctx.Temperature)
+	if hocr.PerLineProvider(pctx.TranscriptionProvider) {
+		return h.transcribeLineCrops(ctx, img, pctx, items, fetch)
+	}
+	path, cleanup, err := fetch(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
+	if err != nil {
+		return nil, fmt.Errorf("fetch transcription page: %w", err)
+	}
+	defer cleanup()
 	ctx = hocr.WithTranscriptionTask(ctx, task)
 	response, err := h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
 	if err != nil {
@@ -106,24 +109,50 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 		}
 		return nil, transcriptionJobFailureForSegment(err)
 	}
-	if pctx.TranscriptionProvider == "lighton" {
-		boxes := make([]hocr.PageLineBox, 0, len(items))
-		for i, item := range items {
-			anno := item.(map[string]any)
-			x1, y1, x2, y2, _ := parseXYWH(extractFragment(anno))
-			boxes = append(boxes, hocr.PageLineBox{ID: i + 1, Box: [4]int{x1, y1, x2 - x1, y2 - y1}})
-		}
-		lines, err := hocr.GroundedPageLines(response, int(img.Width), int(img.Height), boxes)
+	return pageLineAssignments(response, items)
+}
+
+// transcribeLineCrops sends one cropped line per request and returns the same
+// id→annotation map as a page request. An unreadable crop maps to "" and is
+// isolated to its line; any other failure fails the attempt.
+func (h *Handler) transcribeLineCrops(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, fetch func(context.Context, string, int, int, int, int) (string, func(), error)) (map[string]string, error) {
+	texts := make(map[string]string, len(items))
+	for _, item := range items {
+		anno := item.(map[string]any)
+		id := annStringValue(anno, "id")
+		x1, y1, x2, y2, err := parseXYWH(extractFragment(anno))
 		if err != nil {
-			return nil, permanentTranscriptionFailure("grounded OCR could not safely assign text to lines")
+			return nil, errors.New("invalid page transcription geometry")
 		}
-		data, err := json.Marshal(map[string]any{"lines": lines})
+		text, err := func() (string, error) {
+			path, cleanup, err := fetch(ctx, img.ImageURL, x1, y1, x2, y2)
+			if err != nil {
+				return "", fmt.Errorf("fetch transcription line: %w", err)
+			}
+			defer cleanup()
+			return h.ocr.TranscribeImageFileWithContext(ctx, path, pctx.TranscriptionProvider, pctx.TranscriptionModel)
+		}()
+		text = strings.TrimSpace(text)
+		if errors.Is(err, hocr.ErrNoTranscription) || (err == nil && text == "") {
+			texts[id] = ""
+			continue
+		}
+		if err != nil {
+			return nil, transcriptionJobFailureForSegment(err)
+		}
+		updated, err := cloneAnnotation(anno)
 		if err != nil {
 			return nil, err
 		}
-		response = string(data)
+		updated["body"] = textBodyWithValue(updated["body"], text)
+		clearFirstTextualBodyIdentity(updated["body"])
+		data, err := json.Marshal(updated)
+		if err != nil {
+			return nil, err
+		}
+		texts[id] = string(data)
 	}
-	return pageLineAssignments(response, items)
+	return texts, nil
 }
 
 func (h *Handler) enrichPageWithAssignments(ctx context.Context, imageID uint64, payload string, pctx store.Context) (string, error) {

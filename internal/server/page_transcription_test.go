@@ -11,6 +11,7 @@ import (
 
 	"github.com/lehigh-university-libraries/scribe/internal/auth"
 	"github.com/lehigh-university-libraries/scribe/internal/config"
+	"github.com/lehigh-university-libraries/scribe/internal/hocr"
 	"github.com/lehigh-university-libraries/scribe/internal/models"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
 )
@@ -255,5 +256,35 @@ func TestPageEnrichmentIsAtomicAndPreservesPageProperties(t *testing.T) {
 	canonical, err := h.annotations.LoadPage(ctx, job.WorkspaceID, job.ItemImageID)
 	if err != nil || canonical.Payload != original.Payload || canonical.Revision != original.Revision {
 		t.Fatalf("draft enrichment mutated canonical page: %v", err)
+	}
+}
+
+func TestHostedOCRTranscribesEachLineCrop(t *testing.T) {
+	for _, provider := range []string{"chandra", "lighton"} {
+		t.Run(provider, func(t *testing.T) {
+			img, items := pageTranscriptionFixture()
+			ocr := &checkpointOCR{transcribe: func(_ context.Context, call int) (string, error) {
+				if call == 2 {
+					return "", hocr.ErrNoTranscription
+				}
+				return " first line ", nil
+			}}
+			var crops [][4]int
+			cleanups := 0
+			h := &Handler{ocr: ocr, imageRegionFetcher: func(_ context.Context, _ string, x1, y1, x2, y2 int) (string, func(), error) {
+				crops = append(crops, [4]int{x1, y1, x2, y2})
+				return "fixture", func() { cleanups++ }, nil
+			}}
+			result, err := h.transcribePageLines(context.Background(), img, store.Context{TranscriptionProvider: provider}, items, 3, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := [][4]int{{0, 0, 100, 20}, {0, 30, 100, 50}}; !reflect.DeepEqual(crops, want) || cleanups != 2 {
+				t.Fatalf("crops=%v cleanups=%d", crops, cleanups)
+			}
+			if result["line-b"] != "" || !strings.Contains(result["line-a"], `"first line"`) {
+				t.Fatalf("result=%v", result)
+			}
+		})
 	}
 }

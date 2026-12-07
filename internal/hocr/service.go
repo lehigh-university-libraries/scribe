@@ -961,6 +961,9 @@ func (s *Service) transcribeLines(ctx context.Context, imagePath string, lines [
 	if len(boxes) == 0 {
 		return nil, nil
 	}
+	if PerLineProvider(providerName) {
+		return s.transcribeLineCrops(ctx, imagePath, boxes, indices, provider, providerName, model)
+	}
 	width, height, err := s.getImageDimensions(ctx, imagePath)
 	if err != nil {
 		return nil, err
@@ -973,12 +976,7 @@ func (s *Service) transcribeLines(ctx context.Context, imagePath string, lines [
 	if err != nil {
 		return nil, err
 	}
-	var texts []PageLineText
-	if providerName == "lighton" {
-		texts, err = GroundedPageLines(response, width, height, boxes)
-	} else {
-		texts, err = PageLineTexts(response, len(boxes))
-	}
+	texts, err := PageLineTexts(response, len(boxes))
 	if err != nil {
 		return nil, err
 	}
@@ -990,6 +988,33 @@ func (s *Service) transcribeLines(ctx context.Context, imagePath string, lines [
 		}
 		b := boxes[line.ID-1].Box
 		transcribed = append(transcribed, TranscribedWord{X: b[0], Y: b[1], Width: b[2], Height: b[3], Text: text, Confidence: 85, LineID: indices[line.ID-1]})
+	}
+	return transcribed, nil
+}
+
+// PerLineProvider reports hosted OCR models that read a cropped line reliably
+// but do not follow the page-level line-assignment task.
+func PerLineProvider(providerName string) bool {
+	return providerName == "chandra" || providerName == "lighton"
+}
+
+func (s *Service) transcribeLineCrops(ctx context.Context, imagePath string, boxes []PageLineBox, indices []int, provider providers.Client, providerName, model string) ([]TranscribedWord, error) {
+	transcribed := make([]TranscribedWord, 0, len(boxes))
+	for i, line := range boxes {
+		b := line.Box
+		cropPath, err := s.extractLineImage(ctx, imagePath, b[0], b[1], b[0]+b[2], b[1]+b[3], i)
+		if err != nil {
+			return nil, fmt.Errorf("failed to extract line image: %w", err)
+		}
+		text, err := s.extractTranscriptionFromImageWithOperation(ctx, provider, providerName, model, cropPath, "transcribe_region")
+		os.Remove(cropPath)
+		if errors.Is(err, ErrNoTranscription) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		transcribed = append(transcribed, TranscribedWord{X: b[0], Y: b[1], Width: b[2], Height: b[3], Text: text, Confidence: 85, LineID: indices[i]})
 	}
 	return transcribed, nil
 }
