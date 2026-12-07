@@ -148,7 +148,7 @@ against digest-pinned MySQL 8.4 with the deployed Unicode collation, alongside
 the local MySQL contract. Recovery smoke uses the same MySQL family and
 verifies migration-ledger, canonical/publication, and expired-lease recovery.
 
-The `segmentor-image` job runs `make segmentor-image-smoke` on an AMD64
+The pull request `segmentor-image` job runs `make segmentor-image-smoke` on an AMD64
 GitHub runner. It builds the production Dockerfile and runs layout inference
 and both registered Kraken recognition models on the packaged readiness
 fixture, with one thread and the 240-second recognition limit. It needs no
@@ -157,6 +157,11 @@ timing and the workspace 2 Gemini comparison remain operator measurements.
 The printed readiness fixture checks loading, inference, and native JSON
 fields. Empty recognized text is valid for this out-of-domain fixture; it is
 not a recognition-accuracy acceptance test for the manuscript models.
+On pushes to main, CI publishes immutable commit-tagged application images,
+pulls their exact digests for backend PDF, frontend, and Triplet smoke tests,
+and promotes them to `:main` only after those tests and the application checks
+pass. OCR builds publish a commit-tagged image first; the segmentor's exact
+digest must pass the same inference smoke test before its `:main` promotion.
 Build-time Zenodo transfers have a five-minute limit per attempt to accommodate
 recognition weights on a slow connection; every downloaded model must still
 match its pinned SHA-256. This does not change the 240-second inference limit.

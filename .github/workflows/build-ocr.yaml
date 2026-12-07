@@ -57,15 +57,26 @@ jobs:
       - name: Free disk space for full-precision OCR checkpoints
         if: matrix.key == 'chandra' || matrix.key == 'lighton'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
           push: true
-          tags: |
-            ${{ matrix.image }}
-            ${{ matrix.gar_image }}:${{ github.sha }}
+          tags: ${{ matrix.gar_image }}:${{ github.sha }}
           build-args: ${{ matrix.build_args }}
           provenance: true
           sbom: true
+      - name: Test the published segmentor image
+        if: matrix.key == 'segmentor'
+        env:
+          IMAGE: ${{ matrix.gar_image }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE"
+          ./ci/segmentor-image-smoke.sh "$IMAGE"
+      - name: Promote image
+        env:
+          IMAGE: ${{ matrix.gar_image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:main" "$IMAGE@$DIGEST"

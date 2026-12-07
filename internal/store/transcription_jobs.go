@@ -286,7 +286,9 @@ func (s *TranscriptionJobStore) WorkspaceTranscribedPages(ctx context.Context, w
 	return s.q.CountWorkspaceTranscribedPages(ctx, workspaceID)
 }
 
-func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, processingContext Context) (uint64, error) {
+var ErrTranscriptionJobActive = errors.New("a transcription job is already active")
+
+func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, processingContext Context, failIfActive ...bool) (uint64, error) {
 	if s == nil || s.pool == nil || itemImageID == 0 {
 		return 0, fmt.Errorf("create transcription job: store and item image are required")
 	}
@@ -302,6 +304,15 @@ func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, 
 	workspaceID, err := lockTranscriptionAdmissionWorkspace(ctx, queries, itemImageID)
 	if err != nil {
 		return 0, fmt.Errorf("lock transcription job workspace: %w", err)
+	}
+	if len(failIfActive) > 0 && failIfActive[0] {
+		_, activeErr := queries.LockActiveTranscriptionJobForUpdateManual(ctx, nullableUint64(itemImageID))
+		if activeErr == nil {
+			return 0, ErrTranscriptionJobActive
+		}
+		if !errors.Is(activeErr, sql.ErrNoRows) {
+			return 0, fmt.Errorf("check active transcription job: %w", activeErr)
+		}
 	}
 	lockedContext, contextSnapshot, err := lockContextSnapshotForWorkspace(ctx, queries, processingContext.ID, workspaceID, itemImageID)
 	if err != nil {
@@ -515,6 +526,7 @@ func (s *TranscriptionJobStore) ListPage(
 	workspaceID, itemImageID uint64,
 	pageSize uint32,
 	cursor *TranscriptionJobPageCursor,
+	failedOnly ...bool,
 ) (TranscriptionJobPage, error) {
 	if s == nil || s.pool == nil {
 		return TranscriptionJobPage{}, fmt.Errorf("transcription job store is not configured")
@@ -537,6 +549,7 @@ func (s *TranscriptionJobStore) ListPage(
 		CursorCreatedAt: cursorCreatedAt,
 		CursorID:        cursorID,
 		PageLimit:       int32(pageSize + 1), // #nosec G115 -- bounded by MaxTranscriptionJobPageSize.
+		FailedOnly:      len(failedOnly) > 0 && failedOnly[0],
 	})
 	if err != nil {
 		return TranscriptionJobPage{}, fmt.Errorf("list transcription jobs: %w", err)

@@ -275,6 +275,44 @@ WHERE tj.workspace_id = sqlc.arg(workspace_id)
 ORDER BY tj.created_at DESC, tj.id DESC
 LIMIT ?;
 
+-- name: ListFailedTranscriptionJobsByWorkspacePageManual :many
+SELECT
+  tj.id,
+  tj.workspace_id,
+  tj.item_image_id,
+  tj.context_id,
+  tj.context_scope_id,
+  tj.input_revision,
+  tj.status,
+  tj.total_segments,
+  tj.completed_segments,
+  tj.failed_segments,
+  tj.attempt_count,
+  tj.max_attempts,
+  tj.current_annotation_id,
+  tj.error_message,
+  tj.created_at,
+  tj.updated_at
+FROM transcription_jobs tj
+WHERE tj.workspace_id = sqlc.arg(workspace_id)
+  AND tj.status = 'failed'
+  AND NOT EXISTS (
+    SELECT 1 FROM transcription_jobs newer
+    WHERE newer.workspace_id = tj.workspace_id
+      AND newer.item_image_id = tj.item_image_id
+      AND newer.id > tj.id
+  )
+  AND (
+    sqlc.narg(cursor_created_at) IS NULL
+    OR tj.created_at < sqlc.narg(cursor_created_at)
+    OR (
+      tj.created_at = sqlc.narg(cursor_created_at)
+      AND tj.id < sqlc.arg(cursor_id)
+    )
+  )
+ORDER BY tj.created_at DESC, tj.id DESC
+LIMIT ?;
+
 -- name: ListTranscriptionJobsByItemImagePageManual :many
 SELECT
   tj.id,

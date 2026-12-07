@@ -58,6 +58,7 @@ type TranscriptionJobPageParams struct {
 	CursorCreatedAt sql.NullTime
 	CursorID        uint64
 	PageLimit       int32
+	FailedOnly      bool
 }
 
 // TranscriptionJobSummary is the scalar-only list projection. Large context
@@ -84,6 +85,17 @@ type TranscriptionJobSummary struct {
 // ListTranscriptionJobsPage selects the index-matched workspace or image query
 // rather than forcing the database through an optional-filter OR.
 func (q *Queries) ListTranscriptionJobsPage(ctx context.Context, arg TranscriptionJobPageParams) ([]TranscriptionJobSummary, error) {
+	if arg.FailedOnly {
+		rows, err := q.ListFailedTranscriptionJobsByWorkspacePageManual(ctx, ListFailedTranscriptionJobsByWorkspacePageManualParams{WorkspaceID: arg.WorkspaceID, CursorCreatedAt: arg.CursorCreatedAt, CursorID: arg.CursorID, Limit: arg.PageLimit})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]TranscriptionJobSummary, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, TranscriptionJobSummary(row))
+		}
+		return out, nil
+	}
 	if arg.ItemImageID == 0 {
 		rows, err := q.ListTranscriptionJobsByWorkspacePageManual(ctx, ListTranscriptionJobsByWorkspacePageManualParams{
 			WorkspaceID:     arg.WorkspaceID,

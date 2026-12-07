@@ -33,6 +33,9 @@ func TestTranscriptionJobPageTokenIsWorkspaceAndFilterBound(t *testing.T) {
 	if _, err := codec.decodeTranscriptionJobPage(token, 7, 10); err == nil {
 		t.Fatal("transcription page token was accepted for another item filter")
 	}
+	if _, err := codec.decodeTranscriptionJobPage(token, 7, 9, true); err == nil {
+		t.Fatal("transcription page token was accepted for a different failure filter")
+	}
 	if _, err := codec.decode(token, 7, ""); err == nil {
 		t.Fatal("transcription token was accepted by item pagination")
 	}

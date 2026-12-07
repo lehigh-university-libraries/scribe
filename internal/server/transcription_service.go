@@ -48,7 +48,7 @@ func (h *Handler) CreateTranscriptionJob(
 		contextID = &v
 	}
 
-	jobID, err := h.createTranscriptionJob(ctx, itemImageID, contextID)
+	jobID, err := h.createTranscriptionJob(ctx, itemImageID, contextID, req.GetFailIfActive())
 	if err != nil {
 		return nil, transcriptionJobConnectError("create job", err)
 	}
@@ -63,6 +63,8 @@ func transcriptionJobConnectError(operation string, err error) error {
 		return connect.NewError(connect.CodeResourceExhausted, quotaErr.Error()).WithCause(quotaErr)
 	case errors.Is(err, store.ErrTranscriptionCanonicalPageRequired):
 		return connect.NewError(connect.CodeFailedPrecondition, store.ErrTranscriptionCanonicalPageRequired.Error()).WithCause(store.ErrTranscriptionCanonicalPageRequired)
+	case errors.Is(err, store.ErrTranscriptionJobActive):
+		return connect.NewError(connect.CodeFailedPrecondition, store.ErrTranscriptionJobActive.Error()).WithCause(store.ErrTranscriptionJobActive)
 	default:
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", operation, err).Error())
 	}
@@ -128,22 +130,25 @@ func (h *Handler) ListTranscriptionJobs(
 	}
 	workspaceID := h.currentWorkspaceID(ctx)
 	itemImageID := req.GetItemImageId()
+	if req.GetFailedOnly() && itemImageID != 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed_only requires a workspace-wide request")
+	}
 	if itemImageID != 0 {
 		if _, err := h.itemImageForRequest(ctx, itemImageID); err != nil {
 			return nil, connect.Errorf(connect.CodeNotFound, "item image not found")
 		}
 	}
 	pageSize, cursor, err := normalizeTranscriptionJobPageRequest(
-		req.GetPageSize(), req.GetPageToken(), workspaceID, itemImageID, h.itemPageTokens,
+		req.GetPageSize(), req.GetPageToken(), workspaceID, itemImageID, h.itemPageTokens, req.GetFailedOnly(),
 	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	page, err := h.transcriptionJobs.ListPage(ctx, workspaceID, itemImageID, pageSize, cursor)
+	page, err := h.transcriptionJobs.ListPage(ctx, workspaceID, itemImageID, pageSize, cursor, req.GetFailedOnly())
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "list transcription jobs")
 	}
-	nextPageToken, err := h.itemPageTokens.encodeTranscriptionJobPage(page.NextCursor, workspaceID, itemImageID)
+	nextPageToken, err := h.itemPageTokens.encodeTranscriptionJobPage(page.NextCursor, workspaceID, itemImageID, req.GetFailedOnly())
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "encode transcription job page token")
 	}
@@ -155,7 +160,7 @@ func (h *Handler) ListTranscriptionJobs(
 		Jobs:          protoJobs,
 		NextPageToken: nextPageToken,
 	}
-	if itemImageID == 0 {
+	if itemImageID == 0 && !req.GetFailedOnly() {
 		queue, err := h.transcriptionJobs.WorkspaceQueueSummary(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "read transcription queue")
@@ -345,7 +350,7 @@ func poisonedTranscriptionEventData(messageID string, body []byte) map[string]an
 	}
 }
 
-func (h *Handler) createTranscriptionJob(ctx context.Context, itemImageID uint64, contextID *uint64) (uint64, error) {
+func (h *Handler) createTranscriptionJob(ctx context.Context, itemImageID uint64, contextID *uint64, failIfActive ...bool) (uint64, error) {
 	img, err := h.items.GetImage(ctx, itemImageID)
 	if err != nil {
 		return 0, fmt.Errorf("get item image %d: %w", itemImageID, err)
@@ -363,7 +368,7 @@ func (h *Handler) createTranscriptionJob(ctx context.Context, itemImageID uint64
 	if err != nil {
 		return 0, fmt.Errorf("resolve transcription context: %w", err)
 	}
-	jobID, err := h.transcriptionJobs.Create(ctx, itemImageID, processingContext)
+	jobID, err := h.transcriptionJobs.Create(ctx, itemImageID, processingContext, failIfActive...)
 	if err != nil {
 		return 0, err
 	}

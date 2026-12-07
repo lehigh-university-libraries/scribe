@@ -24,6 +24,7 @@ type transcriptionJobPageToken struct {
 	ItemImageID uint64 `json:"m"`
 	CreatedAt   string `json:"c"`
 	JobID       uint64 `json:"j"`
+	FailedOnly  bool   `json:"f,omitempty"`
 }
 
 func normalizeTranscriptionJobPageRequest(
@@ -31,6 +32,7 @@ func normalizeTranscriptionJobPageRequest(
 	token string,
 	workspaceID, itemImageID uint64,
 	codec *itemPageTokenCodec,
+	failedOnly ...bool,
 ) (uint32, *store.TranscriptionJobPageCursor, error) {
 	if pageSize == 0 {
 		pageSize = store.DefaultTranscriptionJobPageSize
@@ -44,7 +46,7 @@ func normalizeTranscriptionJobPageRequest(
 	if codec == nil {
 		return 0, nil, fmt.Errorf("page token signer is not configured")
 	}
-	cursor, err := codec.decodeTranscriptionJobPage(token, workspaceID, itemImageID)
+	cursor, err := codec.decodeTranscriptionJobPage(token, workspaceID, itemImageID, failedOnly...)
 	if err != nil {
 		return 0, nil, fmt.Errorf("invalid page_token: %w", err)
 	}
@@ -54,6 +56,7 @@ func normalizeTranscriptionJobPageRequest(
 func (c *itemPageTokenCodec) encodeTranscriptionJobPage(
 	cursor *store.TranscriptionJobPageCursor,
 	workspaceID, itemImageID uint64,
+	failedOnly ...bool,
 ) (string, error) {
 	if cursor == nil {
 		return "", nil
@@ -70,6 +73,7 @@ func (c *itemPageTokenCodec) encodeTranscriptionJobPage(
 		ItemImageID: itemImageID,
 		CreatedAt:   cursor.CreatedAt.UTC().Format(time.RFC3339Nano),
 		JobID:       cursor.ID,
+		FailedOnly:  len(failedOnly) > 0 && failedOnly[0],
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshal transcription job page token: %w", err)
@@ -87,6 +91,7 @@ func (c *itemPageTokenCodec) encodeTranscriptionJobPage(
 func (c *itemPageTokenCodec) decodeTranscriptionJobPage(
 	token string,
 	workspaceID, expectedItemImageID uint64,
+	failedOnly ...bool,
 ) (*store.TranscriptionJobPageCursor, error) {
 	if c == nil || len(c.key) < minItemPageTokenKeyBytes {
 		return nil, fmt.Errorf("page token signer is not configured")
@@ -121,7 +126,7 @@ func (c *itemPageTokenCodec) decodeTranscriptionJobPage(
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		return nil, fmt.Errorf("token contains trailing data")
 	}
-	if parsed.Version != transcriptionJobPageTokenVersion || parsed.WorkspaceID != workspaceID || parsed.ItemImageID != expectedItemImageID {
+	if parsed.Version != transcriptionJobPageTokenVersion || parsed.WorkspaceID != workspaceID || parsed.ItemImageID != expectedItemImageID || parsed.FailedOnly != (len(failedOnly) > 0 && failedOnly[0]) {
 		return nil, fmt.Errorf("token does not belong to this workspace and filter")
 	}
 	if parsed.JobID == 0 {

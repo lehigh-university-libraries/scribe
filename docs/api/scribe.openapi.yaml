@@ -3056,6 +3056,10 @@ components:
           title: context_id
           format: int64
           description: Optional explicit context; resolved automatically if omitted.
+        failIfActive:
+          type: boolean
+          title: fail_if_active
+          description: Reject the request if another job is already active for this image.
       title: CreateTranscriptionJobRequest
       required:
         - itemImageId
@@ -4252,6 +4256,10 @@ components:
           title: page_token
           maxLength: 512
           description: Opaque workspace- and filter-bound cursor returned by the previous page.
+        failedOnly:
+          type: boolean
+          title: failed_only
+          description: List failed workspace jobs only.
       title: ListTranscriptionJobsRequest
       additionalProperties: false
     scribe.v1.ListTranscriptionJobsResponse:
@@ -4267,7 +4275,7 @@ components:
           title: next_page_token
         queue:
           title: queue
-          description: Present for workspace-wide requests; counts only active transcription jobs.
+          description: Present for unfiltered workspace-wide requests; counts active jobs and pages.
           $ref: '#/components/schemas/scribe.v1.TranscriptionQueueSummary'
       title: ListTranscriptionJobsResponse
       additionalProperties: false

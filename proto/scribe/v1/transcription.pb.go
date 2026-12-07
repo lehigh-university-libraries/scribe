@@ -606,7 +606,9 @@ type CreateTranscriptionJobRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ItemImageId uint64                 `protobuf:"varint,1,opt,name=item_image_id,json=itemImageId,proto3" json:"item_image_id,omitempty"`
 	// Optional explicit context; resolved automatically if omitted.
-	ContextId     uint64 `protobuf:"varint,2,opt,name=context_id,json=contextId,proto3" json:"context_id,omitempty"`
+	ContextId uint64 `protobuf:"varint,2,opt,name=context_id,json=contextId,proto3" json:"context_id,omitempty"`
+	// Reject the request if another job is already active for this image.
+	FailIfActive  bool `protobuf:"varint,3,opt,name=fail_if_active,json=failIfActive,proto3" json:"fail_if_active,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -653,6 +655,13 @@ func (x *CreateTranscriptionJobRequest) GetContextId() uint64 {
 		return x.ContextId
 	}
 	return 0
+}
+
+func (x *CreateTranscriptionJobRequest) GetFailIfActive() bool {
+	if x != nil {
+		return x.FailIfActive
+	}
+	return false
 }
 
 type CreateTranscriptionJobResponse struct {
@@ -794,7 +803,9 @@ type ListTranscriptionJobsRequest struct {
 	// Number of job summaries to return. Defaults to 50 and is capped at 100.
 	PageSize uint32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Opaque workspace- and filter-bound cursor returned by the previous page.
-	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// List failed workspace jobs only.
+	FailedOnly    bool `protobuf:"varint,4,opt,name=failed_only,json=failedOnly,proto3" json:"failed_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -850,11 +861,18 @@ func (x *ListTranscriptionJobsRequest) GetPageToken() string {
 	return ""
 }
 
+func (x *ListTranscriptionJobsRequest) GetFailedOnly() bool {
+	if x != nil {
+		return x.FailedOnly
+	}
+	return false
+}
+
 type ListTranscriptionJobsResponse struct {
 	state         protoimpl.MessageState     `protogen:"open.v1"`
 	Jobs          []*TranscriptionJobSummary `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	NextPageToken string                     `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	// Present for workspace-wide requests; counts only active transcription jobs.
+	// Present for unfiltered workspace-wide requests; counts active jobs and pages.
 	Queue         *TranscriptionQueueSummary `protobuf:"bytes,3,opt,name=queue,proto3" json:"queue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1220,24 +1238,27 @@ const file_scribe_v1_transcription_proto_rawDesc = "" +
 	"updated_at\x18\v \x01(\tR\tupdatedAt\x12%\n" +
 	"\x0einput_revision\x18\f \x01(\x04R\rinputRevision\x12#\n" +
 	"\rattempt_count\x18\r \x01(\x05R\fattemptCount\x12!\n" +
-	"\fmax_attempts\x18\x0e \x01(\x05R\vmaxAttempts\"n\n" +
+	"\fmax_attempts\x18\x0e \x01(\x05R\vmaxAttempts\"\x94\x01\n" +
 	"\x1dCreateTranscriptionJobRequest\x12.\n" +
 	"\ritem_image_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\vitemImageId\x12\x1d\n" +
 	"\n" +
-	"context_id\x18\x02 \x01(\x04R\tcontextId\"7\n" +
+	"context_id\x18\x02 \x01(\x04R\tcontextId\x12$\n" +
+	"\x0efail_if_active\x18\x03 \x01(\bR\ffailIfActive\"7\n" +
 	"\x1eCreateTranscriptionJobResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x04R\x05jobId\"?\n" +
 	"\x1aGetTranscriptionJobRequest\x12!\n" +
 	"\x06job_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\x05jobId\"L\n" +
 	"\x1bGetTranscriptionJobResponse\x12-\n" +
-	"\x03job\x18\x01 \x01(\v2\x1b.scribe.v1.TranscriptionJobR\x03job\"\x91\x01\n" +
+	"\x03job\x18\x01 \x01(\v2\x1b.scribe.v1.TranscriptionJobR\x03job\"\xb2\x01\n" +
 	"\x1cListTranscriptionJobsRequest\x12\"\n" +
 	"\ritem_image_id\x18\x01 \x01(\x04R\vitemImageId\x12$\n" +
 	"\tpage_size\x18\x02 \x01(\rB\a\xbaH\x04*\x02\x18dR\bpageSize\x12'\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\tpageToken\"\xbb\x01\n" +
+	"page_token\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\tpageToken\x12\x1f\n" +
+	"\vfailed_only\x18\x04 \x01(\bR\n" +
+	"failedOnly\"\xbb\x01\n" +
 	"\x1dListTranscriptionJobsResponse\x126\n" +
 	"\x04jobs\x18\x01 \x03(\v2\".scribe.v1.TranscriptionJobSummaryR\x04jobs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12:\n" +

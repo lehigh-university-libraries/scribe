@@ -52,6 +52,20 @@ VALUES (?, ?, '{}', 1, 'completed', ?, ?)`, otherWorkspaceID, otherImageID, crea
 	}
 
 	jobs := store.NewTranscriptionJobStore(database)
+	if _, err := database.ExecContext(ctx, `UPDATE transcription_jobs SET status = 'failed' WHERE id = ?`, jobIDs[2]); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	failed, err := jobs.ListPage(ctx, workspaceID, 0, 2, nil, true)
+	if err != nil || len(failed.Jobs) != 1 || failed.Jobs[0].ID != jobIDs[2] {
+		t.Fatalf("failed page = %+v, %v", failed, err)
+	}
+	if _, err := database.ExecContext(ctx, `UPDATE transcription_jobs SET status = CASE WHEN id = ? THEN 'failed' ELSE 'completed' END WHERE id IN (?, ?)`, jobIDs[1], jobIDs[1], jobIDs[2]); err != nil {
+		t.Fatalf("mark older job failed: %v", err)
+	}
+	failed, err = jobs.ListPage(ctx, workspaceID, 0, 2, nil, true)
+	if err != nil || len(failed.Jobs) != 0 {
+		t.Fatalf("stale failed page = %+v, %v", failed, err)
+	}
 	first, err := jobs.ListPage(ctx, workspaceID, 0, 2, nil)
 	if err != nil {
 		t.Fatalf("ListPage first: %v", err)

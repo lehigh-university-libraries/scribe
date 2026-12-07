@@ -163,6 +163,7 @@ terraform-check: ## Format-check, initialize, and validate Terraform
 
 segmentor-image-smoke: ## Build the production segmentor and exercise its packaged inference models
 	@docker build --platform linux/amd64 -f Dockerfile.segmentor -t scribe-segmentor:ci .
+	@./ci/segmentor-image-smoke.sh scribe-segmentor:ci
 
 ci: ## Run every required CI gate with an isolated, automatically removed integration database
 	@SCRIBE_MAKE_COMMAND="$(MAKE)" bash ./ci/run-ci.sh

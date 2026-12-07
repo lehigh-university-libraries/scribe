@@ -8,7 +8,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts } from 
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItemExportSnapshot, importManifest, listItems, listItemProviderCallAudits, prepareItemExport, UploadBatchCancellationError, uploadItemImages, type UploadBatchProgress } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
-import { getTranscriptionQueue } from "../api/transcription";
+import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage } from "../api/transcription";
 import { addWorkspaceMember, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspaceMember } from "../api/workspaces";
 import { AnnotationExportFormat } from "../proto/scribe/v1/annotation_pb";
 import { UploadBatchFileStatus } from "../proto/scribe/v1/item_pb";
@@ -61,7 +61,7 @@ vi.mock("../api/processing", () => ({
   reprocessItemImage: vi.fn(),
 }));
 
-vi.mock("../api/transcription", () => ({ getTranscriptionQueue: vi.fn() }));
+vi.mock("../api/transcription", () => ({ getTranscriptionQueue: vi.fn(), listTranscriptionJobPage: vi.fn(), createTranscriptionJob: vi.fn() }));
 
 vi.mock("../api/workspaces", () => ({
   addWorkspaceMember: vi.fn(),
@@ -191,6 +191,18 @@ describe("annotation upload actions", () => {
     expect(queue?.textContent).toMatch(/2\s*Items with waiting pages/);
     expect(queue?.textContent).toMatch(/7\s*Pages waiting for a worker/);
     expect(queue?.textContent).toMatch(/1\s*Pages processing/);
+  });
+
+  it("filters failed jobs and retries with the active-job guard", async () => {
+    vi.mocked(listTranscriptionJobPage).mockResolvedValue({ jobs: [{ id: 42n, itemImageId: 7n, contextId: 9n, errorMessage: "Provider failed" } as never], nextPageToken: "" });
+    vi.mocked(createTranscriptionJob).mockResolvedValue(43n);
+    await setupShell();
+    document.getElementById("failed-toggle")?.click();
+    await waitFor(() => expect(document.querySelector("[data-retry-job='42']")).not.toBeNull());
+    expect(listTranscriptionJobPage).toHaveBeenCalledWith(0n, 50, "", true);
+    (document.querySelector("[data-retry-job='42']") as HTMLButtonElement).click();
+    await waitFor(() => expect(createTranscriptionJob).toHaveBeenCalledWith(7n, 9n, true));
+    await waitFor(() => expect(document.getElementById("transcription-queue")?.textContent).toContain("Retry started"));
   });
 
   it("renders the library before the transcription queue finishes loading", async () => {

@@ -34,6 +34,12 @@ Operator sequence:
 5. verify the result committed against the expected page revision;
 6. leave an audit record of the intervention.
 
+On the workspace homepage, **Show failed jobs** lists pages whose latest
+transcription job failed. A workspace writer can retry a page using its original context;
+the request is rejected if that page already has a pending or running job.
+Correct the underlying failure before retrying. The new job uses the current
+canonical revision and preserves the failed job and its attempts as history.
+
 Never repair a job by editing queue or attempt rows, changing a lease timestamp,
 or publishing the same message manually. Attempt rows are audit evidence, not a
 retry control surface. Correct the dependency and let normal recovery reclaim

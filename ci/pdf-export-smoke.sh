@@ -27,7 +27,11 @@ docker compose -f docker-compose.yaml config --format json | jq -e '
   .services["pdf-export"].image == .services.api.image and
   (.services.api.networks | has("pdf-export"))
 ' >/dev/null
-docker build -t "$image" .
+if [ -n "${PDF_EXPORT_TEST_IMAGE:-}" ]; then
+  docker pull "$image"
+else
+  docker build -t "$image" .
+fi
 architecture="$(docker image inspect "$image" --format '{{.Architecture}}')"
 CGO_ENABLED=0 GOOS=linux GOARCH="$architecture" go test -c -o "$work_dir/pdf-runtime-test" ./internal/pdfexport
 cat > "$work_dir/Dockerfile" <<'DOCKERFILE'

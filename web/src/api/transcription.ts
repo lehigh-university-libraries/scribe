@@ -24,10 +24,11 @@ function client() {
   return createClient(TranscriptionService, getTransport());
 }
 
-export async function createTranscriptionJob(itemImageId: bigint, contextId?: bigint): Promise<bigint> {
+export async function createTranscriptionJob(itemImageId: bigint, contextId?: bigint, failIfActive = false): Promise<bigint> {
   const resp = await client().createTranscriptionJob({
     itemImageId,
     contextId: contextId ?? 0n,
+    failIfActive,
   });
   return resp.jobId;
 }
@@ -48,6 +49,7 @@ export async function listTranscriptionJobPage(
   itemImageId: bigint,
   pageSize = 50,
   pageToken = "",
+  failedOnly = false,
 ): Promise<TranscriptionJobPage> {
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
     throw new RangeError("pageSize must be an integer between 1 and 100");
@@ -59,6 +61,7 @@ export async function listTranscriptionJobPage(
     itemImageId,
     pageSize,
     pageToken,
+    ...(failedOnly ? { failedOnly: true } : {}),
   });
   return { jobs: resp.jobs, nextPageToken: resp.nextPageToken };
 }

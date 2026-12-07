@@ -29,13 +29,16 @@ concurrency:
 jobs:
   lint-test:
     if: github.event_name == 'push'
+    needs: [images]
     uses: ./.github/workflows/lint-test.yaml
+    with:
+      skip_pdf_smoke: true
+      skip_segmentor_smoke: true
     permissions:
       contents: read
 
   images:
     if: github.event_name == 'push'
-    needs: [lint-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: production
@@ -44,6 +47,10 @@ jobs:
       id-token: write
     env:
       GCLOUD_PROJECT: ${{ vars.GCLOUD_PROJECT }}
+    outputs:
+      backend: ${{ steps.backend.outputs.digest }}
+      frontend: ${{ steps.frontend.outputs.digest }}
+      triplet: ${{ steps.triplet.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -61,43 +68,115 @@ jobs:
           password: ${{ steps.auth.outputs.access_token }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build backend
+        id: backend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
           platforms: linux/amd64
           push: true
-          tags: |
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe:main
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe:${{ github.sha }}
+          tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe:${{ github.sha }}
           provenance: true
           sbom: true
       - name: Build SQL-backed Triplet
+        id: triplet
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.triplet
           platforms: linux/amd64
           push: true
-          tags: |
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-triplet:main
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-triplet:${{ github.sha }}
+          tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-triplet:${{ github.sha }}
           provenance: true
           sbom: true
       - name: Build frontend
+        id: frontend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.frontend
           platforms: linux/amd64
           push: true
-          tags: |
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-frontend:main
-            us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-frontend:${{ github.sha }}
+          tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-frontend:${{ github.sha }}
           build-args: |
             SCRIBE_FRONTEND_BACKEND_ORIGIN=http://localhost:8080
           provenance: true
           sbom: true
+
+  image-tests:
+    needs: [images]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: .go-version
+          cache: true
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.GCLOUD_OIDC_POOL }}
+          service_account: ${{ secrets.GSA }}
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: us-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+      - name: Test published backend image
+        env:
+          PDF_EXPORT_TEST_IMAGE: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe@${{ needs.images.outputs.backend }}
+        run: ./ci/pdf-export-smoke.sh
+      - name: Test published frontend image
+        env:
+          FRONTEND_IMAGE: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-frontend@${{ needs.images.outputs.frontend }}
+        run: |
+          docker pull "$FRONTEND_IMAGE"
+          ./ci/frontend-image-smoke.sh "$FRONTEND_IMAGE"
+      - name: Test published Triplet image
+        env:
+          TRIPLET_IMAGE: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-triplet@${{ needs.images.outputs.triplet }}
+        run: |
+          docker pull "$TRIPLET_IMAGE"
+          ./ci/triplet-sql_test.sh
+
+  promote-images:
+    needs: [images, image-tests, lint-test]
+    runs-on: ubuntu-26.04
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.GCLOUD_OIDC_POOL }}
+          service_account: ${{ secrets.GSA }}
+          token_format: access_token
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: us-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Promote verified images
+        env:
+          REGISTRY: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+          TRIPLET: ${{ needs.images.outputs.triplet }}
+        run: |
+          docker buildx imagetools create --tag "$REGISTRY/scribe:main" "$REGISTRY/scribe@$BACKEND"
+          docker buildx imagetools create --tag "$REGISTRY/scribe-frontend:main" "$REGISTRY/scribe-frontend@$FRONTEND"
+          docker buildx imagetools create --tag "$REGISTRY/scribe-triplet:main" "$REGISTRY/scribe-triplet@$TRIPLET"
 
   # OCR images are large; rebuild them only when their inputs changed in this
   # push, or when a :main image is missing (first deploy, new model).
@@ -157,7 +236,10 @@ jobs:
       id-token: write
 
   foundation:
-    if: inputs.action != 'destroy-preview'
+    needs: [lint-test]
+    if: >-
+      always() && inputs.action != 'destroy-preview' &&
+      (github.event_name != 'push' || needs.lint-test.result == 'success')
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: production
@@ -196,12 +278,12 @@ jobs:
           fi
 
   deploy:
-    needs: [images, ocr-changes, build-ocr, foundation]
+    needs: [promote-images, ocr-changes, build-ocr, foundation]
     # build-ocr is skipped when OCR inputs are unchanged; manual runs skip the builds.
     if: >-
       always() &&
       needs.foundation.result == 'success' &&
-      (github.event_name != 'push' || (needs.images.result == 'success' && needs.ocr-changes.result == 'success')) &&
+      (github.event_name != 'push' || (needs.promote-images.result == 'success' && needs.ocr-changes.result == 'success')) &&
       contains(fromJSON('["success", "skipped"]'), needs.build-ocr.result)
     uses: ./.github/workflows/terraform-deploy.yaml
     permissions:

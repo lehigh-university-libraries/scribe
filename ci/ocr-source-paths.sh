@@ -19,6 +19,7 @@ paths=(
   internal/ocrimages
   ci/ocr-source-paths.sh
   ci/segmentor-lock.sh
+  ci/segmentor-image-smoke.sh
   config/imagemagick-policy.xml
   config/ocr.yaml
   config/readiness-smoke.png.base64

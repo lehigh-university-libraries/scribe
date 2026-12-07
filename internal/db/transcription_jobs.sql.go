@@ -402,6 +402,118 @@ func (q *Queries) GetWorkspaceTranscriptionQueueSummary(ctx context.Context, wor
 	return i, err
 }
 
+const listFailedTranscriptionJobsByWorkspacePageManual = `-- name: ListFailedTranscriptionJobsByWorkspacePageManual :many
+SELECT
+  tj.id,
+  tj.workspace_id,
+  tj.item_image_id,
+  tj.context_id,
+  tj.context_scope_id,
+  tj.input_revision,
+  tj.status,
+  tj.total_segments,
+  tj.completed_segments,
+  tj.failed_segments,
+  tj.attempt_count,
+  tj.max_attempts,
+  tj.current_annotation_id,
+  tj.error_message,
+  tj.created_at,
+  tj.updated_at
+FROM transcription_jobs tj
+WHERE tj.workspace_id = ?
+  AND tj.status = 'failed'
+  AND NOT EXISTS (
+    SELECT 1 FROM transcription_jobs newer
+    WHERE newer.workspace_id = tj.workspace_id
+      AND newer.item_image_id = tj.item_image_id
+      AND newer.id > tj.id
+  )
+  AND (
+    ? IS NULL
+    OR tj.created_at < ?
+    OR (
+      tj.created_at = ?
+      AND tj.id < ?
+    )
+  )
+ORDER BY tj.created_at DESC, tj.id DESC
+LIMIT ?
+`
+
+type ListFailedTranscriptionJobsByWorkspacePageManualParams struct {
+	WorkspaceID     uint64       `json:"workspace_id"`
+	CursorCreatedAt sql.NullTime `json:"cursor_created_at"`
+	CursorID        uint64       `json:"cursor_id"`
+	Limit           int32        `json:"limit"`
+}
+
+type ListFailedTranscriptionJobsByWorkspacePageManualRow struct {
+	ID                  uint64                  `json:"id"`
+	WorkspaceID         uint64                  `json:"workspace_id"`
+	ItemImageID         uint64                  `json:"item_image_id"`
+	ContextID           sql.NullInt64           `json:"context_id"`
+	ContextScopeID      sql.NullInt64           `json:"context_scope_id"`
+	InputRevision       uint64                  `json:"input_revision"`
+	Status              TranscriptionJobsStatus `json:"status"`
+	TotalSegments       int32                   `json:"total_segments"`
+	CompletedSegments   int32                   `json:"completed_segments"`
+	FailedSegments      int32                   `json:"failed_segments"`
+	AttemptCount        int32                   `json:"attempt_count"`
+	MaxAttempts         int32                   `json:"max_attempts"`
+	CurrentAnnotationID sql.NullString          `json:"current_annotation_id"`
+	ErrorMessage        sql.NullString          `json:"error_message"`
+	CreatedAt           time.Time               `json:"created_at"`
+	UpdatedAt           time.Time               `json:"updated_at"`
+}
+
+func (q *Queries) ListFailedTranscriptionJobsByWorkspacePageManual(ctx context.Context, arg ListFailedTranscriptionJobsByWorkspacePageManualParams) ([]ListFailedTranscriptionJobsByWorkspacePageManualRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFailedTranscriptionJobsByWorkspacePageManual,
+		arg.WorkspaceID,
+		arg.CursorCreatedAt,
+		arg.CursorCreatedAt,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedTranscriptionJobsByWorkspacePageManualRow{}
+	for rows.Next() {
+		var i ListFailedTranscriptionJobsByWorkspacePageManualRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ItemImageID,
+			&i.ContextID,
+			&i.ContextScopeID,
+			&i.InputRevision,
+			&i.Status,
+			&i.TotalSegments,
+			&i.CompletedSegments,
+			&i.FailedSegments,
+			&i.AttemptCount,
+			&i.MaxAttempts,
+			&i.CurrentAnnotationID,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptionJobsByItemImagePageManual = `-- name: ListTranscriptionJobsByItemImagePageManual :many
 SELECT
   tj.id,

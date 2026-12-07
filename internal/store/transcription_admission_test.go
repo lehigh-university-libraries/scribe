@@ -89,6 +89,29 @@ func TestTranscriptionJobAdmissionIsRaceFreePerWorkspace(t *testing.T) {
 	assertActiveTranscriptionJobCount(t, database, workspaceID, quota)
 }
 
+func TestFailIfActiveRejectsConcurrentRetries(t *testing.T) {
+	database := annotationTestDB(t)
+	suffix := uuid.NewString()
+	processingContext := createAnnotationTestContext(t, database, suffix)
+	workspaceID, imageID := createAnnotationTestResource(t, database, suffix, "https://source.example/canvas/"+suffix)
+	createCanonicalImagesInWorkspace(t, database, workspaceID, imageID, 1)
+	jobs := store.NewTranscriptionJobStore(database)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			_, err := jobs.Create(context.Background(), imageID, processingContext, true)
+			results <- err
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if (a != nil || !errors.Is(b, store.ErrTranscriptionJobActive)) && (b != nil || !errors.Is(a, store.ErrTranscriptionJobActive)) {
+		t.Fatalf("concurrent retries = %v, %v", a, b)
+	}
+}
+
 func TestReprocessQuotaRejectionRollsBackAllCanonicalSideEffects(t *testing.T) {
 	database := annotationTestDB(t)
 	ctx := context.Background()

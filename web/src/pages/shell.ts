@@ -5,7 +5,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts, type C
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItem, getItemExportSnapshot, importManifest, listItemProviderCallAudits, listItems, prepareItemExport, setItemDocumentType, UploadBatchCancellationError, uploadItemImages } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
-import { getTranscriptionQueue } from "../api/transcription";
+import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage, type TranscriptionJobSummary } from "../api/transcription";
 import { addWorkspaceMember, createWorkspace, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspace, updateWorkspaceMember } from "../api/workspaces";
 import { applyWorkspaceToLocation, getCurrentWorkspaceId, setCurrentWorkspaceId, syncWorkspaceSelectionFromLocation, workspaceAwarePath } from "../lib/workspace";
 import { mapConcurrent } from "../lib/async";
@@ -96,6 +96,11 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   let workspaceEventRefreshPending = false;
   let disposed = false;
   let queueGeneration = 0;
+  let failedJobs: TranscriptionJobSummary[] | null = null;
+  let failedNextPage = "";
+  let failedLoading = false;
+  let failedError = "";
+  let failedGeneration = 0;
   // Watches the sentinel below the item cards; replaced on every library render.
   let itemScrollObserver: IntersectionObserver | undefined;
 
@@ -123,6 +128,51 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       </div>
       <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included. Pages transcribed counts pages with OCR text, including hOCR imports.</p>
     ` : html`<h2 class="text-lg font-semibold">Transcription</h2><p class="mt-2 text-sm text-muted-foreground">Transcription status unavailable.</p>`);
+    const section = document.createElement("div");
+    setHTML(section, html`<div class="mt-4 border-t border-border pt-3"><button id="failed-toggle" class="${buttons}" type="button" aria-expanded="${failedJobs !== null}">${failedJobs === null ? "Show failed jobs" : "Hide failed jobs"}</button>
+      ${failedJobs !== null ? html`<p class="mt-2 text-sm" role="status">${failedError || (failedLoading ? "Loading…" : failedJobs.length ? "" : "No failed jobs.")}</p><ul class="mt-2 grid gap-2">${failedJobs.map((job) => html`<li class="rounded border border-border p-2 text-sm"><p>Page ${job.itemImageId.toString()} · ${job.errorMessage || "Transcription failed"}</p>${canWriteWorkspace(state) ? html`<button type="button" class="${buttons} mt-2" data-retry-job="${job.id.toString()}"${failedLoading ? " disabled" : ""}>Retry</button>` : ""}</li>`)}</ul>${failedNextPage ? html`<button id="failed-more" class="${buttons} mt-2" type="button"${failedLoading ? " disabled" : ""}>Load more failures</button>` : ""}` : ""}</div>`);
+    target.append(section);
+    section.querySelector("#failed-toggle")?.addEventListener("click", () => {
+      if (failedJobs !== null) { failedGeneration++; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = ""; renderQueue(); }
+      else { failedJobs = []; void loadFailedJobs(); }
+    });
+    section.querySelector("#failed-more")?.addEventListener("click", () => void loadFailedJobs(failedNextPage));
+    section.querySelectorAll<HTMLButtonElement>("[data-retry-job]").forEach((button) => button.addEventListener("click", async () => {
+      const job = failedJobs?.find((entry) => entry.id.toString() === button.dataset.retryJob);
+      if (!job || failedLoading) return;
+      if (!job.contextId) { failedError = "Retry unavailable: the original context no longer exists."; renderQueue(); return; }
+      const generation = failedGeneration;
+      failedLoading = true; failedError = ""; renderQueue();
+      try {
+        await createTranscriptionJob(job.itemImageId, job.contextId, true);
+        if (generation !== failedGeneration) return;
+        failedJobs = (failedJobs ?? []).filter((entry) => entry.itemImageId !== job.itemImageId);
+        failedError = `Retry started for page ${job.itemImageId}.`;
+        void refreshQueue();
+      } catch (error) {
+        if (generation !== failedGeneration) return;
+        failedError = `Retry failed: ${String(error)}`;
+      } finally {
+        if (generation === failedGeneration) { failedLoading = false; renderQueue(); }
+      }
+    }));
+  }
+
+  async function loadFailedJobs(token = ""): Promise<void> {
+    if (failedLoading) return;
+    const generation = ++failedGeneration;
+    const workspaceID = state.currentWorkspaceId;
+    failedLoading = true; failedError = ""; renderQueue();
+    try {
+      const page = await listTranscriptionJobPage(0n, 50, token, true);
+      if (generation !== failedGeneration || workspaceID !== state.currentWorkspaceId || disposed) return;
+      failedJobs = token ? [...(failedJobs ?? []), ...page.jobs] : page.jobs;
+      failedNextPage = page.nextPageToken;
+    } catch (error) {
+      if (generation === failedGeneration) failedError = `Could not load failures: ${String(error)}`;
+    } finally {
+      if (generation === failedGeneration) { failedLoading = false; renderQueue(); }
+    }
   }
 
   setHTML(app, html`
@@ -224,6 +274,7 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   function selectCurrentWorkspace(workspaceId: string | number | bigint | null | undefined): string {
     const nextWorkspaceId = applyWorkspaceToLocation(workspaceId);
     if (nextWorkspaceId !== state.currentWorkspaceId) {
+      failedGeneration++; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = "";
       invalidatePendingAPIKeyCreation();
       state.queue = null;
     }

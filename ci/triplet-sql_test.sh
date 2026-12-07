@@ -5,7 +5,7 @@ cd "$ROOT_DIR"
 COMPOSE_PROJECT_NAME="scribe-ci-triplet-$(date +%s)-$$"
 COMPOSE_FILE="$ROOT_DIR/ci/mysql-compose.yaml"
 export COMPOSE_PROJECT_NAME COMPOSE_FILE
-TRIPLET_IMAGE='ghcr.io/libops/triplet:v1.3.3@sha256:3a3bec0c021925f7b268b9c9b70022cd5d76e7acf85bddd67cd0bee11da6c702'
+TRIPLET_IMAGE="${TRIPLET_IMAGE:-ghcr.io/libops/triplet:v1.3.3@sha256:3a3bec0c021925f7b268b9c9b70022cd5d76e7acf85bddd67cd0bee11da6c702}"
 export TRIPLET_PRESENTATION_WRITE_TOKEN=triplet-sql-contract-write-token-32bytes
 TEST_DIR="$(mktemp -d)"
 mkdir "$TEST_DIR/secrets"
