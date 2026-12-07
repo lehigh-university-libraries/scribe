@@ -169,7 +169,12 @@ workspace API key is used.
 The image contains Datalab's BF16 Chandra OCR 2 checkpoint, pinned to a Hugging
 Face revision with its weights verified by SHA-256. The vLLM CUDA image is
 digest-pinned. The service requests one L4, 8 CPUs and 32 GiB RAM, with one concurrent request, at most one instance,
-and zero warm instances. The model has no document-storage access. It accepts
+and zero warm instances. A cold start takes over five minutes, so Scribe waits
+up to the 600-second Cloud Run request timeout for Chandra and LightOn. Both
+vLLM images cap page images at 8,388,608 pixels (8,192 visual tokens) so the
+8,192-token output budget still fits inside `--max-model-len 18000`; without the
+cap a large scan fills the context and every page ends at the output limit.
+The model has no document-storage access. It accepts
 only requests authenticated by the authorized runtime identities.
 
 For the first VM release with Chandra, copy `CHANDRA_URL` and

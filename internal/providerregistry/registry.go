@@ -310,8 +310,10 @@ func New(cfg config.Config, configure ...Option) Registry {
 		if descriptor.ID == defaultProviderID {
 			descriptor.Limits.Retry = RetryPolicy{MaxAttempts: 6, BaseDelay: time.Second, MaxDelay: 30 * time.Second}
 		}
-		if descriptor.ID == "chandra" {
-			descriptor.Limits.Timeout = 5 * time.Minute
+		if descriptor.ID == "chandra" || descriptor.ID == "lighton" {
+			// Scale-to-zero L4 services take over five minutes to cold start;
+			// wait as long as the Cloud Run request timeout (600s).
+			descriptor.Limits.Timeout = 10 * time.Minute
 		}
 		if descriptor.ID == "gemini" {
 			descriptor.outputTokenLimits = maps.Clone(cfg.LLM.Gemini.OutputTokenLimits)

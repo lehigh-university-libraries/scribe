@@ -17,6 +17,7 @@ import { getAuthMe } from "../api/auth";
 import { getEditorManifest } from "../api/items";
 import { getOCRRun, reprocessItemImage } from "../api/processing";
 import {
+  createTranscriptionJob,
   getTranscriptionJob,
   listTranscriptionJobs,
 } from "../api/transcription";
@@ -352,6 +353,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     const targetWindowID = activeWindowID;
     reprocessInFlight = true;
     reprocessNav.disabled = true;
+    retranscribeNav.disabled = true;
     publishBatchState("Preparing the canonical page for reprocessing...", true);
     setBatchBanner(
       "Preparing to re-segment page",
@@ -433,6 +435,60 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     } finally {
       reprocessInFlight = false;
       reprocessNav.disabled = false;
+      retranscribeNav.disabled = false;
+    }
+  }
+
+  // Transcribe the existing canonical lines again without re-segmenting.
+  async function handleRetranscribe() {
+    if (!activeItemImageID || reprocessInFlight) return;
+    const requestedContextID = selectedReprocessContextID;
+    const targetItemImageID = activeItemImageID;
+    reprocessInFlight = true;
+    reprocessNav.disabled = true;
+    retranscribeNav.disabled = true;
+    publishBatchState("Preparing to retranscribe the current lines...", true);
+    try {
+      if ([...dirtyWindows.values()].some(Boolean) && !(await requestSave())) {
+        throw new Error(
+          "Pending edits could not be saved, so retranscription was not started.",
+        );
+      }
+      const targetContextID = requestedContextID !== "0"
+        ? requestedContextID
+        : await processingContextForItemImage(targetItemImageID);
+      const jobID = await createTranscriptionJob(
+        BigInt(targetItemImageID),
+        BigInt(targetContextID),
+        true,
+      );
+      if (jobID <= 0n) {
+        throw new Error("Retranscription returned an invalid transcription job.");
+      }
+      processingContexts.set(targetItemImageID, targetContextID);
+      if (activeItemImageID === targetItemImageID) {
+        processingContextID = targetContextID;
+        void loadReprocessContexts(targetContextID);
+        requestedJobID = jobID;
+        requestedJobItemImageID = targetItemImageID;
+        const route = new URL(window.location.href);
+        route.searchParams.set("jobId", jobID.toString());
+        window.history.replaceState(window.history.state, "", route);
+        void monitoredJobReconcile?.().catch(() => undefined);
+      }
+      publishBatchState(
+        "Retranscribing the current lines with the selected context.",
+        true,
+      );
+    } catch (error) {
+      const message = error instanceof ConnectError
+        ? error.rawMessage
+        : error instanceof Error ? error.message : "Retranscription failed.";
+      publishBatchState(`Retranscribe failed: ${message}`, false);
+    } finally {
+      reprocessInFlight = false;
+      reprocessNav.disabled = false;
+      retranscribeNav.disabled = false;
     }
   }
 
@@ -474,6 +530,9 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   const brandNav = document.getElementById("brand-nav") as HTMLAnchorElement;
   const reprocessNav = document.getElementById(
     "reprocess-nav",
+  ) as HTMLButtonElement;
+  const retranscribeNav = document.getElementById(
+    "retranscribe-nav",
   ) as HTMLButtonElement;
   const reprocessContextSelect = document.getElementById(
     "reprocess-context",
@@ -1867,7 +1926,11 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   };
   brandNav.addEventListener("click", handleHomeNavigationClick);
   homeNav.addEventListener("click", handleHomeNavigationClick);
+  const handleRetranscribeClick = () => {
+    void handleRetranscribe();
+  };
   reprocessNav.addEventListener("click", handleReprocessClick);
+  retranscribeNav.addEventListener("click", handleRetranscribeClick);
   const handleDirtyState = (event: Event) => {
     const detail = (event as CustomEvent<{ dirty: boolean; windowId: string }>)
       .detail;
@@ -2175,6 +2238,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       brandNav.removeEventListener("click", handleHomeNavigationClick);
       homeNav.removeEventListener("click", handleHomeNavigationClick);
       reprocessNav.removeEventListener("click", handleReprocessClick);
+      retranscribeNav.removeEventListener("click", handleRetranscribeClick);
       window.removeEventListener("popstate", handlePopState);
       window.removeEventListener("beforeunload", handleBeforeUnload);
       beforeUnloadRegistered = false;
@@ -2194,6 +2258,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   // annotation loading must never create backend resources as a side effect.
   if (itemImageID === "") {
     reprocessNav.classList.add("hidden");
+    retranscribeNav.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "This editor link is missing the required itemImageId. Select or import an item, then open its editor again.",
     });
@@ -2201,6 +2266,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   }
   if (invalidJobID) {
     reprocessNav.classList.add("hidden");
+    retranscribeNav.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "This editor link has an invalid jobId. Open the item from the library and try again.",
     });
@@ -2224,6 +2290,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   const runItemImageID = uint64ToString(runResp.itemImageId);
   if (runItemImageID !== itemImageID) {
     reprocessNav.classList.add("hidden");
+    retranscribeNav.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "The OCR run belongs to a different item image.",
     });
@@ -2235,6 +2302,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       requestedJob = await getTranscriptionJob(requestedJobID);
     } catch {
       reprocessNav.classList.add("hidden");
+      retranscribeNav.classList.add("hidden");
       renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
         message: "Failed to load the transcription job. The link may be stale, or the service may be temporarily unavailable.",
         retry: () => window.location.reload(),
@@ -2246,6 +2314,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       uint64ToString(requestedJob.itemImageId) !== runItemImageID
     ) {
       reprocessNav.classList.add("hidden");
+      retranscribeNav.classList.add("hidden");
       renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
         message: "The transcription job belongs to a different item image.",
       });

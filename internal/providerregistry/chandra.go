@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/lehigh-university-libraries/htr/pkg/openai"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
@@ -41,7 +40,7 @@ func newChandraClient(descriptor Provider, model string) (providers.Client, erro
 			return nil, providers.NewError(providers.ErrorInvalidRequest, 0, false, nil)
 		}
 	}
-	client, err := openai.NewClient(openai.Options{Endpoint: strings.TrimRight(endpoint.URL, "/") + "/v1/chat/completions", APIKey: key, HTTPClient: diagnosticHTTPClient(nil), Timeout: 5 * time.Minute, MaxOutputTokens: 8192, MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: descriptor.Limits.MaxResponseBytes})
+	client, err := openai.NewClient(openai.Options{Endpoint: strings.TrimRight(endpoint.URL, "/") + "/v1/chat/completions", APIKey: key, HTTPClient: diagnosticHTTPClient(nil), Timeout: descriptor.Limits.Timeout, MaxOutputTokens: 8192, MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: descriptor.Limits.MaxResponseBytes})
 	return bindRegisteredModel(client, model, err)
 }
 

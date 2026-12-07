@@ -8,6 +8,7 @@ import { renderEditor } from "./editor";
 const mocks = vi.hoisted(() => ({
   viewer: vi.fn(),
   getOCRRun: vi.fn(),
+  createTranscriptionJob: vi.fn(),
   getTranscriptionJob: vi.fn(),
   reprocessItemImage: vi.fn(),
   listTranscriptionJobs: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("../api/processing", () => ({
 }));
 
 vi.mock("../api/transcription", () => ({
+  createTranscriptionJob: mocks.createTranscriptionJob,
   getTranscriptionJob: mocks.getTranscriptionJob,
   listTranscriptionJobs: mocks.listTranscriptionJobs,
 }));
@@ -2141,6 +2143,31 @@ describe("renderEditor", () => {
       expect(mocks.reprocessItemImage).toHaveBeenCalledWith("7", "33", "19"),
     );
     expect(order).toEqual(["save", "load-revision", "reprocess"]);
+  });
+
+  it("retranscribes the existing lines without re-segmenting", async () => {
+    window.history.replaceState({}, "", "/editor?itemImageId=7");
+    mocks.getOCRRun.mockResolvedValue({
+      contextId: 33n,
+      itemImageId: 7n,
+      model: "test-model",
+      imageUrl: "https://example.test/page.jpg",
+    });
+    mocks.listTranscriptionJobs.mockResolvedValue([]);
+    mocks.createTranscriptionJob.mockResolvedValue(91n);
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    await renderEditor(app);
+
+    document.getElementById("retranscribe-nav")?.click();
+
+    await vi.waitFor(() =>
+      expect(mocks.createTranscriptionJob).toHaveBeenCalledWith(7n, 33n, true),
+    );
+    expect(mocks.reprocessItemImage).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(new URL(window.location.href).searchParams.get("jobId")).toBe("91"),
+    );
   });
 
   it("does not reprocess when pending edits fail to save", async () => {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
 	"github.com/lehigh-university-libraries/scribe/internal/config"
@@ -39,6 +40,9 @@ func TestChandraUsesRegisteredPageModelWithoutWorkspaceSecrets(t *testing.T) {
 	descriptor, ok := New(cfg).Provider("chandra")
 	if !ok || descriptor.Credentials.Required() {
 		t.Fatal("missing Chandra or workspace key required")
+	}
+	if descriptor.Limits.Timeout != 10*time.Minute {
+		t.Fatalf("Chandra timeout = %v, want Cloud Run cold-start budget", descriptor.Limits.Timeout)
 	}
 	client, err := descriptor.NewClient("chandra2-bf16")
 	if err != nil {
@@ -93,6 +97,9 @@ func TestLightonUsesGroundingAndRegisteredEndpoint(t *testing.T) {
 	descriptor, ok := New(cfg).Provider("lighton")
 	if !ok {
 		t.Fatal("missing lighton")
+	}
+	if descriptor.Limits.Timeout != 10*time.Minute {
+		t.Fatalf("LightOn timeout = %v, want Cloud Run cold-start budget", descriptor.Limits.Timeout)
 	}
 	client, err := descriptor.NewClient("lightonocr3-4b-bf16")
 	if err != nil {
