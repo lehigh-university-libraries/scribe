@@ -393,7 +393,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
       state.itemsNextPageToken = "";
       state.itemsLoadingMore = false;
     }
-    const [items, contexts, catalog] = await Promise.allSettled([listItemPage(query, "", listController.signal), listContexts(), getModelCatalog(), refreshQueue()]);
+    void refreshQueue();
+    const [items, contexts, catalog] = await Promise.allSettled([listItemPage(query, "", listController.signal), listContexts(), getModelCatalog()]);
     if (refreshGeneration !== itemListGeneration) return;
     if (itemListAbortController === listController) itemListAbortController = undefined;
     state.items = items.status === "fulfilled" ? items.value.items : [];

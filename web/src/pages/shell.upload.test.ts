@@ -135,6 +135,7 @@ async function setupShell(
   eventClose = vi.fn(),
   catalog?: TestModelCatalog,
   itemPage: TestItemPage = { items: [], nextPageToken: "" },
+  queue?: Promise<Awaited<ReturnType<typeof getTranscriptionQueue>>>,
 ): Promise<HTMLElement> {
   document.body.innerHTML = `<main id="app"></main>`;
   window.history.replaceState(null, "", `/${view}`);
@@ -150,7 +151,7 @@ async function setupShell(
   } as never);
   vi.mocked(listWorkspaces).mockResolvedValue([{ workspace, role: "admin" }] as never);
   vi.mocked(listItems).mockResolvedValue(itemPage);
-  vi.mocked(getTranscriptionQueue).mockResolvedValue({ itemsWithWaitingPages: 2n, waitingPages: 7n, processingPages: 1n, transcribedPages: 1234n } as never);
+  vi.mocked(getTranscriptionQueue).mockImplementation(() => queue ?? Promise.resolve({ itemsWithWaitingPages: 2n, waitingPages: 7n, processingPages: 1n, transcribedPages: 1234n } as never));
   vi.mocked(listContexts).mockResolvedValue([]);
   vi.mocked(getModelCatalog).mockResolvedValue(catalog ?? {
     transcriptionProviders: [
@@ -190,6 +191,15 @@ describe("annotation upload actions", () => {
     expect(queue?.textContent).toMatch(/2\s*Items with waiting pages/);
     expect(queue?.textContent).toMatch(/7\s*Pages waiting for a worker/);
     expect(queue?.textContent).toMatch(/1\s*Pages processing/);
+  });
+
+  it("renders the library before the transcription queue finishes loading", async () => {
+    let resolveQueue!: (value: Awaited<ReturnType<typeof getTranscriptionQueue>>) => void;
+    const queue = new Promise<Awaited<ReturnType<typeof getTranscriptionQueue>>>((resolve) => { resolveQueue = resolve; });
+    const app = await setupShell("library", vi.fn(), undefined, { items: [itemSummary("one", "First item")], nextPageToken: "" }, queue);
+    expect(app.textContent).toContain("First item");
+    resolveQueue({ itemsWithWaitingPages: 0n, waitingPages: 0n, processingPages: 0n, transcribedPages: 12n } as never);
+    await waitFor(() => expect(document.getElementById("transcription-queue")?.textContent).toContain("12"));
   });
 
   it("loads the next library page when the cards scroll to the end", async () => {
