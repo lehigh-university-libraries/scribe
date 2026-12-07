@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -43,8 +44,9 @@ var (
 )
 
 type canonicalExportPage struct {
-	Image store.ItemImage
-	Page  store.AnnotationPage
+	OCRRun *store.OCRRun
+	Image  store.ItemImage
+	Page   store.AnnotationPage
 }
 
 type canonicalItemExportPlan struct {
@@ -257,8 +259,30 @@ func (h *Handler) loadCanonicalItemExportPages(ctx context.Context, plan canonic
 			return canonicalItemExportPlan{}, errItemExportRevisionConflict
 		}
 		plan.Pages[index].Page = page
+		if plan.Format == "hocr" || plan.Format == "pdf" {
+			if err := h.addExportProvenance(ctx, &plan.Pages[index]); err != nil {
+				return canonicalItemExportPlan{}, err
+			}
+		}
 	}
 	return plan, nil
+}
+
+// addExportProvenance adds the recorded baseline when one exists. Canonical
+// annotations remain usable for pages without an OCR run.
+func (h *Handler) addExportProvenance(ctx context.Context, page *canonicalExportPage) error {
+	if h.ocrRuns == nil {
+		return nil
+	}
+	run, err := h.ocrRuns.GetByItemImageID(ctx, page.Image.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load OCR provenance: %w", err)
+	}
+	page.OCRRun = &run
+	return nil
 }
 
 func itemExportRevisionDigest(pages []canonicalExportPage) string {

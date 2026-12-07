@@ -167,7 +167,7 @@ func TestCanonicalCrosswalkFormats(t *testing.T) {
 			kind:               crosswalkHOCR,
 			annotationPageJSON: pageJSON,
 			wantFormat:         "text/vnd.hocr+html; charset=utf-8",
-			goldenFile:         "testdata/crosswalk/expected_hocr.html",
+			goldenFile:         "testdata/crosswalk/expected_hocr_scribe.html",
 		},
 		{
 			name:               "annotation_page to PageXML",

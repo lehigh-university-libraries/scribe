@@ -291,7 +291,12 @@ func (h *Handler) ExportAnnotationPage(ctx context.Context, req *scribev1.Export
 			return nil, connect.Errorf(connect.CodeInternal, "canonical annotation export failed")
 		}
 	}
-	content, mediaType, extension, err := renderAnnotationExport(exportPage.Page.Payload, int(exportPage.Image.Width), int(exportPage.Image.Height), format)
+	if format == "hocr" {
+		if err := h.addExportProvenance(ctx, &exportPage); err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "canonical annotation export failed")
+		}
+	}
+	content, mediaType, extension, err := renderCanonicalExportPage(exportPage, format)
 	if err != nil {
 		if errors.Is(err, errItemExportOutputLimit) {
 			return nil, connect.Errorf(connect.CodeResourceExhausted, "canonical annotation export exceeds the output-byte limit")

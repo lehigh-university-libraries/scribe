@@ -8,7 +8,7 @@ import (
 
 // ConvertHOCRLinesToXML serializes the derived box-only view with the shared writer.
 func ConvertHOCRLinesToXML(lines []models.HOCRLine, width, height int) string {
-	data, err := ocrpage.WriteHOCR(ocradapter.FromLines(lines, width, height), ocrpage.HOCROptions{})
+	data, err := ocrpage.WriteHOCR(ocradapter.FromLines(lines, width, height), ocrpage.HOCROptions{OCRSystem: "Scribe"})
 	if err != nil {
 		return ""
 	}

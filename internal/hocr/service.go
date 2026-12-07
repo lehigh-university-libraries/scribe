@@ -390,7 +390,7 @@ func (s *Service) ProcessImageWithContext(ctx context.Context, imagePath string,
 		return "", "", "", fmt.Errorf("transcribe words: %w", err)
 	}
 
-	return s.generateHOCRFromWords(transcribedWords, width, height), providerName, model, nil
+	return AddProvenance(s.generateHOCRFromWords(transcribedWords, width, height), providerName, model), providerName, model, nil
 }
 
 // detectWithModel selects and runs the appropriate segmentation provider.
@@ -1028,7 +1028,7 @@ func (s *Service) wrapInHOCRDocument(content string, width, height int) string {
 <head>
 <title></title>
 <meta http-equiv="Content-Type" content="text/html;charset=utf-8" />
-<meta name='ocr-system' content='Scribe-segmented-llm' />
+<meta name='ocr-system' content='Scribe' />
 <meta name='ocr-capabilities' content='ocr_page ocr_carea ocr_par ocr_line ocrx_word' />
 </head>
 <body>

@@ -704,6 +704,10 @@ func (h *Handler) handleGetHOCR(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if err := h.addExportProvenance(ctx, &page); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load canonical annotations")
+		return
+	}
 	hocrXML, _, _, err := renderCanonicalExportPage(page, "hocr")
 	if err != nil {
 		if errors.Is(err, errItemExportOutputLimit) {
@@ -1209,6 +1213,16 @@ func exportRequestContext(w http.ResponseWriter, r *http.Request) (context.Conte
 
 func renderCanonicalExportPage(page canonicalExportPage, format string) (string, string, string, error) {
 	content, mimeType, extension, err := renderAnnotationExport(page.Page.Payload, int(page.Image.Width), int(page.Image.Height), format)
+	if err == nil && format == "hocr" {
+		var provider, model string
+		if page.OCRRun != nil {
+			provider, model = page.OCRRun.Provider, page.OCRRun.Model
+		}
+		content = hocr.AddProvenance(content, provider, model)
+		if len(content) > maxExportedPageBytes {
+			return "", "", "", fmt.Errorf("%w: page maximum is %d bytes", errItemExportOutputLimit, maxExportedPageBytes)
+		}
+	}
 	if err != nil {
 		slog.Warn("Export annotations crosswalk failed",
 			"item_image_id", page.Image.ID,
@@ -1240,7 +1254,7 @@ func renderAnnotationExport(annotationPageJSON string, canvasWidth, canvasHeight
 	var data []byte
 	switch format {
 	case "hocr":
-		data, err = ocrpage.WriteHOCR(page, ocrpage.HOCROptions{})
+		data, err = ocrpage.WriteHOCR(page, ocrpage.HOCROptions{OCRSystem: "Scribe"})
 		mediaType, extension = "text/vnd.hocr+html; charset=utf-8", "hocr"
 	case "pagexml":
 		data, err = ocrpage.WritePageXML(page, ocrpage.PageXMLOptions{})

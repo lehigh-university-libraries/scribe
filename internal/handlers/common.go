@@ -43,7 +43,7 @@ func (h *Handler) processImage(ctx context.Context, path string, pctx hocr.Proce
 		if err != nil {
 			return "", provider, "", nil, err
 		}
-		data, err := ocrpage.WriteHOCR(page, ocrpage.HOCROptions{})
+		data, err := ocrpage.WriteHOCR(page, ocrpage.HOCROptions{OCRSystem: "Scribe"})
 		return string(data), provider, "", &page, err
 	}
 	data, provider, model, err := h.hocrService.ProcessImageWithContext(ctx, path, pctx)
