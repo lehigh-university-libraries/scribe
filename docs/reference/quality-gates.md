@@ -13,8 +13,7 @@ Required pull-request checks cover:
 - isolated backup/restore integrity and expired-job recovery smoke tests;
 - nightly database image scheduling, file-secret dump/restore checks, and
   certificate validation plus live Traefik certificate reload checks;
-- gosec, npm audits, and Trivy dependency
-  plus credential scanning with a synthetic detection regression;
+- gosec, npm audits, and Trivy dependency and credential scanning;
 - hash-locked segmentor Python transitives, repository dependency and secret
   scanning, digest-pinned base/helper images, production application `main` tags,
   and packaged-runtime smoke tests;

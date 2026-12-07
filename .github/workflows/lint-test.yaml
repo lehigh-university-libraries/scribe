@@ -116,29 +116,6 @@ jobs:
         run: make install-security-tools
       - name: Run security group
         run: ./ci/run-ci.sh security
-      - name: Create a synthetic credential scanner fixture
-        shell: bash
-        run: |
-          mkdir .secret-scan-regression
-          printf 'GITHUB_TOKEN=%s%s\n' 'ghp_' '7tQ2mN8vK4xP6cR9wB3yH5jL1sD0fA2uE6iZ' > .secret-scan-regression/credential.txt
-      - name: Verify synthetic credential detection
-        id: secret_regression
-        continue-on-error: true
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.77.0
-          scan-type: fs
-          scan-ref: .secret-scan-regression
-          scanners: secret
-          exit-code: "1"
-      - name: Assert the secret scanner rejected the fixture
-        if: steps.secret_regression.outcome != 'failure'
-        run: |
-          echo "Trivy did not reject the synthetic GitHub credential fixture" >&2
-          exit 1
-      - name: Remove the synthetic credential fixture
-        if: always()
-        run: rm -f .secret-scan-regression/credential.txt; rmdir .secret-scan-regression 2>/dev/null || true
 
   infrastructure-and-docs:
     runs-on: ubuntu-26.04

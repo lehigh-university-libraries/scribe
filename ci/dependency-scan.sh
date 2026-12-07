@@ -4,7 +4,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly EXPECTED_TRIVY_VERSION="0.77.0"
-# Keep this version aligned with aquasecurity/trivy-action in lint-test.yaml.
 # renovate: datasource=docker depName=aquasec/trivy
 TRIVY_IMAGE="${TRIVY_IMAGE:-aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}"
 TRIVY_ARGS=(
