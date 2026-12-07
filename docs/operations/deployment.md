@@ -37,6 +37,9 @@ Record the running images' actual digests before updating. A previous image may
 be used only if it is compatible with the current database schema. Database
 rollback requires a coordinated restore; see [backup and restore](backup-restore.md).
 
+Existing uploads owned by UID 10001 must be manually changed to UID 100 with
+the API and worker stopped before starting the new image.
+
 ## VM configuration
 
 Production uses the base `docker-compose.yaml`, with no development override.

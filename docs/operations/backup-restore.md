@@ -53,7 +53,7 @@ isolated pinned MySQL 8.4, including file-secret access and the scheduled jobs.
 Restore into an isolated VM with its own Compose volumes and no public
 admissions. Keep API, worker, frontend, and Triplet stopped while restoring
 both databases and the source upload files. Preserve the migration ledgers,
-immutable upload basenames, and upload ownership (UID 10001). Restore the
+immutable upload basenames, and upload ownership (UID 100). Restore the
 matching database passwords, application tokens, and `.env` volume generation.
 
 Run the current schema migrations, verify canonical and published references

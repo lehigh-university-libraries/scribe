@@ -46,7 +46,7 @@ RUN apk add --no-cache \
 COPY config/pdf/requirements.txt /app/pdf-requirements.txt
 RUN python3 -m venv /opt/pdf \
     && /opt/pdf/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /app/pdf-requirements.txt
-RUN adduser -D -u 10001 appuser
+RUN addgroup -g 10001 appuser && adduser -D -u 100 -G appuser appuser
 COPY --from=builder /out/scribe-api /app/scribe-api
 COPY --from=builder /out/scribe-worker /app/scribe-worker
 COPY --from=builder /out/scribe-migrate /app/scribe-migrate
