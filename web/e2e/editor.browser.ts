@@ -934,7 +934,7 @@ test("mounted Mirador/Scribe keeps edits and events scoped across two real Canva
   await expect.poll(async () => page.evaluate(() => window.__scribeBrowserHarness.pluginSnapshot()), pluginPollOptions)
     .toMatchObject({ saveItemImageIds: ["2002"], sessionStatus: "ready" });
   await page.getByRole("button", { name: "Publish edits" }).click();
-  await expect(page.getByText("Edits published.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Published. Repository delivery is queued.", { exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => window.__scribeBrowserHarness.pluginSnapshot()), pluginPollOptions)
     .toMatchObject({ saveItemImageIds: ["2002"], sessionStatus: "ready" });
   const snapshot = await page.evaluate(() => window.__scribeBrowserHarness.pluginSnapshot());
