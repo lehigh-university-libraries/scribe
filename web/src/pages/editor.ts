@@ -531,6 +531,9 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   const reprocessNav = document.getElementById(
     "reprocess-nav",
   ) as HTMLButtonElement;
+  const reprocessMenu = document.getElementById(
+    "reprocess-menu",
+  ) as HTMLDetailsElement;
   const retranscribeNav = document.getElementById(
     "retranscribe-nav",
   ) as HTMLButtonElement;
@@ -1922,11 +1925,13 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     void handleHomeNavigation();
   };
   const handleReprocessClick = () => {
+    reprocessMenu.open = false;
     void handleFullReprocess();
   };
   brandNav.addEventListener("click", handleHomeNavigationClick);
   homeNav.addEventListener("click", handleHomeNavigationClick);
   const handleRetranscribeClick = () => {
+    reprocessMenu.open = false;
     void handleRetranscribe();
   };
   reprocessNav.addEventListener("click", handleReprocessClick);
@@ -2258,7 +2263,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   // annotation loading must never create backend resources as a side effect.
   if (itemImageID === "") {
     reprocessNav.classList.add("hidden");
-    retranscribeNav.classList.add("hidden");
+    reprocessMenu.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "This editor link is missing the required itemImageId. Select or import an item, then open its editor again.",
     });
@@ -2266,7 +2271,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   }
   if (invalidJobID) {
     reprocessNav.classList.add("hidden");
-    retranscribeNav.classList.add("hidden");
+    reprocessMenu.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "This editor link has an invalid jobId. Open the item from the library and try again.",
     });
@@ -2290,7 +2295,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   const runItemImageID = uint64ToString(runResp.itemImageId);
   if (runItemImageID !== itemImageID) {
     reprocessNav.classList.add("hidden");
-    retranscribeNav.classList.add("hidden");
+    reprocessMenu.classList.add("hidden");
     renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
       message: "The OCR run belongs to a different item image.",
     });
@@ -2302,7 +2307,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       requestedJob = await getTranscriptionJob(requestedJobID);
     } catch {
       reprocessNav.classList.add("hidden");
-      retranscribeNav.classList.add("hidden");
+      reprocessMenu.classList.add("hidden");
       renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
         message: "Failed to load the transcription job. The link may be stale, or the service may be temporarily unavailable.",
         retry: () => window.location.reload(),
@@ -2314,7 +2319,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       uint64ToString(requestedJob.itemImageId) !== runItemImageID
     ) {
       reprocessNav.classList.add("hidden");
-      retranscribeNav.classList.add("hidden");
+      reprocessMenu.classList.add("hidden");
       renderEditorRecovery(meta, document.getElementById("mirador-viewer"), {
         message: "The transcription job belongs to a different item image.",
       });

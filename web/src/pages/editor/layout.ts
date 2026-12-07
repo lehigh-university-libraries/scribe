@@ -3,7 +3,7 @@ import { html, setHTML } from "../../lib/util";
 export function renderEditorLayout(app: HTMLElement): void {
   setHTML(app, html`
     <main class="flex h-dvh min-h-0 w-screen flex-col overflow-hidden bg-background text-foreground">
-      <header class="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-2">
+      <header class="relative z-40 flex flex-none flex-wrap items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-2">
         <div class="flex flex-wrap items-center gap-4">
           <a id="brand-nav" href="/" class="text-lg font-bold tracking-tight">Scribe</a>
           <nav class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -12,8 +12,13 @@ export function renderEditorLayout(app: HTMLElement): void {
             <select id="reprocess-context" aria-label="Processing context for reprocessing" title="Choose a document type, transcription model, and line segmentation method. Page regions uses layout detection before finding lines." class="h-9 max-w-56 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs" disabled>
               <option value="0">Current context</option>
             </select>
-            <button id="reprocess-nav" class="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-xs transition hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Re-segment the whole page and transcribe every line again with the selected context. Pending edits are saved first.">Reprocess page</button>
-            <button id="retranscribe-nav" class="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-xs transition hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Keep the current lines and transcribe every line again with the selected context. Pending edits are saved first.">Retranscribe page</button>
+            <details id="reprocess-menu" class="relative" name="reprocess-actions">
+              <summary class="inline-flex cursor-pointer list-none items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-xs transition hover:bg-accent hover:text-accent-foreground">Reprocess ▾</summary>
+              <div class="absolute left-0 top-full z-50 mt-1 grid min-w-64 gap-0.5 rounded-md border border-border bg-card p-1 shadow-lg">
+                <button id="retranscribe-nav" type="button" class="flex w-full items-center rounded px-3 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Keep the current lines and transcribe every line again with the selected context. Pending edits are saved first.">Retranscribe lines</button>
+                <button id="reprocess-nav" type="button" class="flex w-full items-center rounded px-3 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Re-segment the whole page and transcribe every line again with the selected context. Pending edits are saved first.">Reprocess page</button>
+              </div>
+            </details>
             <button id="ground-truth-nav" class="rounded-md border px-3 py-2 text-sm text-foreground" type="button">Ground truth…</button>
             <a id="editor-source" class="hidden rounded-md border px-3 py-2 text-sm text-foreground" target="_blank" rel="noopener noreferrer">Open repository item ↗</a>
           </nav>
