@@ -59,8 +59,9 @@ existing line IDs and pixel boxes. The response contains only line IDs and
 text; Scribe retains the canonical geometry, hierarchy, language and extension
 properties. The same path serves whole-page enrichment. A request to enrich a
 single selected line still sends its crop. Mistral uses structured document
-annotations. LightOn uses its native grounding mode; ambiguous block-to-line
-assignments fail without changes. Native Kraken retains its full-page OCR path.
+annotations. Chandra and LightOn transcribe each line crop separately; LightOn
+uses image-only transcription with deterministic decoding. Native Kraken retains
+its full-page OCR path.
 
 The shared task asks for visible text without modernizing character forms,
 correcting spelling, adding unwritten diacritics, or completing familiar text

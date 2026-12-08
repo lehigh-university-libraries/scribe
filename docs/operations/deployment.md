@@ -213,6 +213,6 @@ Both hosted readers also have letter and newspaper presets with Kraken or
 layout-assisted Kraken line segmentation. The reprocessing selector displays
 the segmentor for each context.
 
-LightOn runs in its native grounding mode on each line crop; Scribe keeps the
-block text, or the plain text when a crop returns no block header. Evaluate
-accuracy on representative manuscripts before relying on it.
+LightOn receives each line crop as an image-only request with deterministic
+decoding. Scribe retains the existing line geometry. Evaluate accuracy on
+representative manuscripts before relying on it.

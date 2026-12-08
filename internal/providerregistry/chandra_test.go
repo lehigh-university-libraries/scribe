@@ -62,34 +62,30 @@ func TestChandraUsesRegisteredPageModelWithoutWorkspaceSecrets(t *testing.T) {
 	}
 }
 
-func TestLightonUsesGroundingAndRegisteredEndpoint(t *testing.T) {
+func TestLightonUsesImageOnlyAndRegisteredEndpoint(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var payload struct {
-			Model    string `json:"model"`
-			Messages []struct {
+			Model       string  `json:"model"`
+			Temperature float64 `json:"temperature"`
+			Messages    []struct {
+				Role    string `json:"role"`
 				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
+					Type     string `json:"type"`
+					ImageURL struct {
+						URL string `json:"url"`
+					} `json:"image_url"`
 				} `json:"content"`
 			} `json:"messages"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
-		found := false
-		for _, message := range payload.Messages {
-			for _, part := range message.Content {
-				if part.Type == "text" && part.Text == "grounding" {
-					found = true
-				}
-			}
-		}
-		if payload.Model != "lightonocr3-4b-bf16" || !found {
+		if payload.Model != "lightonocr3-4b-bf16" || payload.Temperature != 0 || len(payload.Messages) != 1 || payload.Messages[0].Role != "user" || len(payload.Messages[0].Content) != 1 || payload.Messages[0].Content[0].Type != "image_url" || payload.Messages[0].Content[0].ImageURL.URL != "data:image/png;base64,aW1hZ2U=" {
 			t.Errorf("payload=%+v", payload)
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"content":"![text](0,0,1000,1000)\none"}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"content":"one"}}]}`))
 	}))
 	defer server.Close()
 	cfg := config.Config{}
@@ -105,7 +101,7 @@ func TestLightonUsesGroundingAndRegisteredEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := client.Extract(context.Background(), providers.Request{Model: "lightonocr3-4b-bf16", Prompt: "ignored", Image: providers.Image{Data: []byte("image"), MediaType: "image/png"}})
+	result, err := client.Extract(context.Background(), providers.Request{Model: "lightonocr3-4b-bf16", Prompt: "ignored", Temperature: 0.8, Image: providers.Image{Data: []byte("image"), MediaType: "image/png"}})
 	if err != nil || calls != 1 || result.Text == "" {
 		t.Fatalf("result=%+v calls=%d err=%v", result, calls, err)
 	}

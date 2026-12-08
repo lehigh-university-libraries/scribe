@@ -32,6 +32,9 @@ func systemContexts(cfg config.Config) []store.Context {
 	} {
 		for _, transcription := range transcriptions {
 			description := "Segment " + document.name + " into lines and assign their text in one full-page " + transcription.label + " request."
+			if transcription.provider == "chandra" || transcription.provider == "lighton" {
+				description = "Segment " + document.name + " into lines and transcribe each line with " + transcription.label + "."
+			}
 			prompt := cfg.LLM.DefaultSystemPrompt
 			if transcription.provider == "lighton" {
 				prompt = ""

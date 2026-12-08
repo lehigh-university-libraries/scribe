@@ -65,12 +65,14 @@ func (c blankCropClient) Extract(ctx context.Context, request providers.Request)
 	return result, err
 }
 
-// LightOn's grounding mode returns page blocks with coordinates.
+// LightOn's transcription mode accepts an image without a text prompt.
 type lightonClient struct{ providers.Client }
 
 func (lightonClient) Name() string { return "lighton" }
 func (c lightonClient) Extract(ctx context.Context, request providers.Request) (providers.Result, error) {
-	request.Prompt = "grounding"
+	request.Prompt = ""
+	request.ImageOnly = true
+	request.Temperature = 0
 	return c.Client.Extract(ctx, request)
 }
 func newLightonClient(descriptor Provider, model string) (providers.Client, error) {

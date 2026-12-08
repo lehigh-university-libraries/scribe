@@ -605,14 +605,6 @@ func (s *Service) extractTranscriptionFromImageWithOperation(ctx context.Context
 		return "", fmt.Errorf("failed to transcribe image: %w", err)
 	}
 
-	if providerName == "lighton" {
-		if _, pageTask := ctx.Value(transcriptionTaskKey{}).(string); !pageTask {
-			text, err = GroundedText(text)
-			if err != nil {
-				return "", err
-			}
-		}
-	}
 	text = strings.TrimSpace(text)
 	if text == "" || s.isRefusalOrIllegible(text) {
 		return "", ErrNoTranscription
