@@ -156,63 +156,23 @@ Install it as `secrets/GOOGLE_APPLICATION_CREDENTIALS`, mode 640 with the
 keeps the old file mount. Run `login-onprem-registry.sh` again, verify a real
 transcription, and remove the temporary operator and VM copies of the new key.
 
-## Chandra OCR 2
+## On-premises LightOnOCR
 
-The existing **Build OCR Images** workflow reads the `chandra` entry in
-`config/ocr.yaml`, builds `Dockerfile.chandra`, and publishes
-`internal/scribe-chandra2-q4:main`. The normal production Terraform apply
-resolves that tag to a digest and creates the private, prod-owned Cloud Run
-service in `us-east4`. Preview/dev runtime identities can invoke the shared
-service; the dev external OCR identity cannot. No public invoker binding or
-workspace API key is used.
+The `isle-preserve` Kubernetes manifests deploy LightOnOCR 3 4B at
+`https://isle-microservices.cc.lehigh.edu/lighton`. The endpoint is accessible
+only on the on-premises network and does not require an API key. Configure
+`LIGHTON_URL` to that value in the Scribe VM environment, then recreate the API
+and worker containers. The Terraform `onprem_environment` output provides the
+same URL. Remove any old `LIGHTON_AUDIENCE`, `CHANDRA_URL`, and
+`CHANDRA_AUDIENCE` settings that referred to Cloud Run. The Kubernetes
+deployment pins the model revision and vLLM image and
+runs the model in FP16; it needs a compatible NVIDIA GPU with sufficient memory.
+The old Cloud Run LightOn and Chandra services are removed by Terraform.
 
-The image contains Datalab's BF16 Chandra OCR 2 checkpoint, pinned to a Hugging
-Face revision with its weights verified by SHA-256. The vLLM CUDA image is
-digest-pinned. The service requests one L4, 8 CPUs and 32 GiB RAM, with one concurrent request, at most one instance,
-and zero warm instances. A cold start takes over five minutes, so Scribe waits
-up to the 600-second Cloud Run request timeout for Chandra and LightOn. Both
-vLLM images cap page images at 8,388,608 pixels (8,192 visual tokens) so the
-8,192-token output budget still fits inside `--max-model-len 18000`; without the
-cap a large scan fills the context and every page ends at the output limit.
-The model has no document-storage access. It accepts
-only requests authenticated by the authorized runtime identities.
+Before applying that removal, deploy the Kubernetes manifests, verify its
+readiness and run a representative transcription from Scribe. Confirm the
+cluster can pull the image and download the pinned model. If the GPU cannot run
+the model, retain the existing services until the on-premises deployment works.
 
-For the first VM release with Chandra, copy `CHANDRA_URL` and
-`CHANDRA_AUDIENCE` from Terraform's `onprem_environment` output into the VM's
-`.env`, then use the usual `make pull up` release procedure. They are nonsecret
-service root URLs. Do not put `/v1/chat/completions` in these values. Later
-image updates keep the endpoint stable and follow the existing push/apply flow.
-
-When that endpoint is configured, startup seeds **Medieval manuscripts + Chandra** with
-provider `chandra`, model `chandra2-bf16`, Kraken line geometry and the manuscript
-profile. This is the preferred medieval context; the separate Gemini and
-CATMuS contexts remain available for comparison. It does not change the global
-Letters default or rewrite workspace-owned contexts.
-
-Chandra and LightOn do not follow the page-level JSON line-assignment task
-that other providers use, so Scribe sends them one cropped canonical line per
-request. The text maps to its line ID by construction. Each line is checkpointed and
-published to the editor as it finishes, and a failed or unreadable crop fails
-only that line. Because the services allow one concurrent request, a
-warm page of 100 lines takes roughly one to two minutes. Evaluate
-transcription accuracy on representative medieval pages
-before drawing quality conclusions. Model
-startup requires a GPU runtime; building the image verifies artifacts but does
-not establish GPU inference health. Check authenticated `/health` and the
-actual page-processing result after rollout.
-
-## LightOnOCR 3 4B
-
-The OCR image workflow builds the pinned official BF16 LightOnOCR 3 4B
-checkpoint into a private Cloud Run GPU service alongside Chandra. Add
-`LIGHTON_URL` and `LIGHTON_AUDIENCE` from Terraform's `onprem_environment`
-output to the VM environment on the first release. The model is available as
-**Medieval manuscripts + LightOnOCR** when configured.
-
-Both hosted readers also have letter and newspaper presets with Kraken or
-layout-assisted Kraken line segmentation. The reprocessing selector displays
-the segmentor for each context.
-
-LightOn receives each line crop as an image-only request with deterministic
-decoding. Scribe retains the existing line geometry. Evaluate accuracy on
-representative manuscripts before relying on it.
+LightOn transcribes each canonical line crop in image-only mode. Scribe keeps
+the line geometry and checkpoints each completed line.

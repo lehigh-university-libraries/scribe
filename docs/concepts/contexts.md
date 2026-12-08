@@ -85,8 +85,5 @@ prompt, output, thinking and retries. Compare billed usage and correction accura
 on the same checked pages before claiming a measured saving. The model's internal
 image resizing can still reduce tiny-text accuracy on dense pages.
 
-Whole-page Chandra OCR 2 is available for medieval manuscript transcription.
-Use HTR's Chandra presets and llama.cpp configuration to evaluate it on
-representative checked pages. The Cloud Run integration and first-release VM
-endpoint configuration are documented in
-[deployment](../operations/deployment.md#chandra-ocr-2).
+LightOnOCR is hosted on the on-premises Kubernetes cluster; its endpoint and
+cutover procedure are documented in [deployment](../operations/deployment.md#on-premises-lightonocr).

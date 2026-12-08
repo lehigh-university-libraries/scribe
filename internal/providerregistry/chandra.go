@@ -76,9 +76,23 @@ func (c lightonClient) Extract(ctx context.Context, request providers.Request) (
 	return c.Client.Extract(ctx, request)
 }
 func newLightonClient(descriptor Provider, model string) (providers.Client, error) {
-	client, err := newChandraClient(descriptor, model)
+	endpoint, err := registeredProviderEndpoint(descriptor, model, EndpointExactOrigin)
 	if err != nil {
 		return nil, err
 	}
-	return lightonClient{client}, nil
+	u, err := url.Parse(endpoint.URL)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || endpoint.Audience != "" {
+		return nil, providers.NewError(providers.ErrorInvalidRequest, 0, false, nil)
+	}
+	ip := net.ParseIP(u.Hostname())
+	loopback := strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback())
+	if !strings.EqualFold(u.Scheme, "https") && (!strings.EqualFold(u.Scheme, "http") || !loopback) {
+		return nil, providers.NewError(providers.ErrorInvalidRequest, 0, false, nil)
+	}
+	client, err := openai.NewClient(openai.Options{Endpoint: strings.TrimRight(endpoint.URL, "/") + "/v1/chat/completions", APIKey: func(context.Context) (string, error) { return "local-lighton", nil }, HTTPClient: diagnosticHTTPClient(nil), Timeout: descriptor.Limits.Timeout, MaxOutputTokens: 8192, MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: descriptor.Limits.MaxResponseBytes})
+	bound, err := bindRegisteredModel(client, model, err)
+	if err != nil {
+		return nil, err
+	}
+	return lightonClient{blankCropClient{bound}}, nil
 }

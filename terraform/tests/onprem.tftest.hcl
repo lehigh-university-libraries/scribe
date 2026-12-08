@@ -37,18 +37,8 @@ run "cutover_vm" {
   command = plan
   variables { cloud_application_enabled = false }
   assert {
-    condition = (
-      length(google_cloud_run_v2_service.lighton) == 1 &&
-      google_cloud_run_v2_service.lighton[0].template[0].containers[0].resources[0].limits["nvidia.com/gpu"] == "1" &&
-      alltrue([for binding in google_cloud_run_v2_service_iam_member.lighton_invoker : startswith(binding.member, "serviceAccount:")]) &&
-      length(google_cloud_run_v2_service.chandra) == 1 &&
-      google_cloud_run_v2_service.chandra[0].template[0].max_instance_request_concurrency == 1 &&
-      google_cloud_run_v2_service.chandra[0].scaling[0].min_instance_count == 0 &&
-      google_cloud_run_v2_service.chandra[0].scaling[0].max_instance_count == 1 &&
-      google_cloud_run_v2_service.chandra[0].template[0].containers[0].resources[0].limits["nvidia.com/gpu"] == "1" &&
-      alltrue([for binding in google_cloud_run_v2_service_iam_member.chandra_invoker : startswith(binding.member, "serviceAccount:")])
-    )
-    error_message = "Chandra must remain private, scale to zero, and bound GPU concurrency and instance cost."
+    condition     = output.onprem_environment.LIGHTON_URL == "https://isle-microservices.cc.lehigh.edu/lighton"
+    error_message = "The VM must use the on-premises LightOn endpoint."
   }
   assert {
     condition = (

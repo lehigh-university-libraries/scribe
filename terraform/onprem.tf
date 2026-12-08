@@ -115,10 +115,7 @@ output "onprem_environment" {
     PUBLIC_BASE_URL                   = var.onprem_public_base_url
     TRIPLET_PUBLIC_BASE_URL           = var.onprem_public_base_url
     TRIPLET_PRESENTATION_BASE         = "${var.onprem_public_base_url}/presentation/v3"
-    CHANDRA_URL                       = local.chandra_url
-    CHANDRA_AUDIENCE                  = local.chandra_url
-    LIGHTON_URL                       = local.lighton_url
-    LIGHTON_AUDIENCE                  = local.lighton_url
+    LIGHTON_URL                       = "https://isle-microservices.cc.lehigh.edu/lighton"
     OLLAMA_URL                        = local.default_ollama_url
     OLLAMA_AUDIENCE                   = local.default_ollama_audience
     OLLAMA_MODEL_ENDPOINTS_JSON       = jsonencode(local.ollama_endpoint_map)

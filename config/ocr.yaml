@@ -51,20 +51,3 @@ ollama:
   models:
     glm-ocr:bf16:
       manifest_digest: "89d735dd9c07791953756edd275e5501464df61288b1cd5486c5c50c8c058b32"
-
-# Official BF16 checkpoints, pinned by repository revision and weights checksum.
-chandra:
-  model: chandra2-bf16
-  base_image: docker.io/vllm/vllm-openai@sha256:5f5e535216848d0c52159c8c13a0af04be5f6fe1a84e79914300610796f76d40
-  repository: datalab-to/chandra-ocr-2
-  revision: 9f4aae71e1d68e40f99af49362db6c8ad3c6d551
-  weights_sha256: 0804568be9f099d6479fad9ed77a4da4611f3c1e7bc6e009af7dce45e8aa3847
-  region: us-east4
-
-lighton:
-  model: lightonocr3-4b-bf16
-  base_image: docker.io/vllm/vllm-openai@sha256:5f5e535216848d0c52159c8c13a0af04be5f6fe1a84e79914300610796f76d40
-  repository: lightonai/LightOnOCR-3-4B
-  revision: b71010f095dc3735de7ee6b9969bff8f8f50b39a
-  weights_sha256: 6b0dab74a2dab02d5b10ca56322255024ed8dca35c02746b42e9f296aaeb4e67
-  region: us-east4

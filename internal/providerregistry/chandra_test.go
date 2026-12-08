@@ -66,6 +66,9 @@ func TestLightonUsesImageOnlyAndRegisteredEndpoint(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.URL.Path != "/lighton/v1/chat/completions" {
+			t.Errorf("unexpected request path %q", r.URL.Path)
+		}
 		var payload struct {
 			Model       string  `json:"model"`
 			Temperature float64 `json:"temperature"`
@@ -89,7 +92,7 @@ func TestLightonUsesImageOnlyAndRegisteredEndpoint(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := config.Config{}
-	cfg.LLM.Lighton.URL = server.URL
+	cfg.LLM.Lighton.URL = server.URL + "/lighton"
 	descriptor, ok := New(cfg).Provider("lighton")
 	if !ok {
 		t.Fatal("missing lighton")
@@ -128,5 +131,32 @@ func TestHostedOCRTreatsEmptyReplyAsBlankCrop(t *testing.T) {
 	reply = `not json`
 	if _, err := client.Extract(context.Background(), request); err == nil {
 		t.Fatal("malformed reply accepted")
+	}
+}
+
+func TestLightonEndpointPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		url      string
+		audience string
+		valid    bool
+	}{
+		{url: "https://isle-microservices.cc.lehigh.edu/lighton", valid: true},
+		{url: "http://127.0.0.1:8080/lighton", valid: true},
+		{url: "http://remote.example/lighton"},
+		{url: "https://remote.example/lighton?token=secret"},
+		{url: "https://remote.example/lighton", audience: "https://remote.example"},
+	} {
+		t.Run(tc.url+tc.audience, func(t *testing.T) {
+			cfg := config.Config{}
+			cfg.LLM.Lighton.URL, cfg.LLM.Lighton.Audience = tc.url, tc.audience
+			descriptor, ok := New(cfg).Provider("lighton")
+			if !ok {
+				t.Fatal("missing LightOn provider")
+			}
+			_, err := descriptor.NewClient("lightonocr3-4b-bf16")
+			if (err == nil) != tc.valid {
+				t.Fatalf("NewClient() error = %v, want valid %v", err, tc.valid)
+			}
+		})
 	}
 }
