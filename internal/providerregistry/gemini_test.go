@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lehigh-university-libraries/htr/pkg/classification"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
 )
 
@@ -237,5 +238,33 @@ func TestGeminiPageRequestsStructuredLineAssignments(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("calls=%d", calls)
+	}
+}
+
+func TestClassificationClientUsesStructuredOutput(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models/"+ClassificationModel+":generateContent" || r.Header.Get("x-goog-api-key") != "workspace-key" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		configuration := body["generationConfig"].(map[string]any)
+		if configuration["responseMimeType"] != "application/json" || configuration["responseJsonSchema"] == nil {
+			t.Fatalf("missing classification schema: %#v", configuration)
+		}
+		_ = json.NewEncoder(w).Encode(geminiResponse("STOP", `{"material":"manuscript","layout":"simple","language":"lat"}`))
+	}))
+	defer server.Close()
+	descriptor := testGeminiDescriptor(ClassificationModel, server.URL+"/v1beta")
+	client, err := descriptor.NewClassificationClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithCredential(context.Background(), "gemini", providerAPIKeyField, "workspace-key")
+	page, _, err := classification.Classify(ctx, client, ClassificationModel, providers.Image{Data: []byte("image"), MediaType: "image/png"})
+	if err != nil || page.Material != "manuscript" || page.Language != "lat" {
+		t.Fatalf("classification=%+v error=%v", page, err)
 	}
 }

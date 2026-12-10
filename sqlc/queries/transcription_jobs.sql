@@ -470,3 +470,13 @@ DELETE FROM transcription_jobs
 WHERE id = sqlc.arg(job_id)
   AND workspace_id = sqlc.arg(workspace_id)
   AND status IN ('completed', 'failed', 'canceled', 'superseded');
+
+-- name: PinTranscriptionJobContext :execresult
+UPDATE transcription_jobs
+SET context_id = sqlc.arg(context_id), context_snapshot = sqlc.arg(context_snapshot)
+WHERE id = sqlc.arg(id) AND status = 'running'
+  AND workspace_id = sqlc.arg(workspace_id) AND item_image_id = sqlc.arg(item_image_id)
+  AND JSON_EXTRACT(context_snapshot, '$.auto_route') = true
+  AND attempt_count = sqlc.arg(attempt_number)
+  AND input_revision = sqlc.arg(input_revision)
+  AND locked_by = sqlc.arg(lease_token) AND lease_until > NOW();

@@ -557,15 +557,18 @@ func (x *GetOCRRunResponse) GetCanonicalRevision() uint64 {
 type ReprocessItemImageRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ItemImageId uint64                 `protobuf:"varint,1,opt,name=item_image_id,json=itemImageId,proto3" json:"item_image_id,omitempty"`
-	// Explicit processing context, or zero to resolve the workspace/default
-	// context before reserving provider work.
+	// Explicit processing context, or zero to classify and select one.
 	ContextId uint64 `protobuf:"varint,2,opt,name=context_id,json=contextId,proto3" json:"context_id,omitempty"`
 	// Exact canonical AnnotationPage revision the caller reviewed. This is both
 	// the optimistic-concurrency fence and the stable operation identity used to
 	// deduplicate retries before invoking an expensive segmentation provider.
 	ExpectedRevision uint64 `protobuf:"varint,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Leave the page unchanged when its current job already uses this context.
+	SkipIfSameContext bool `protobuf:"varint,4,opt,name=skip_if_same_context,json=skipIfSameContext,proto3" json:"skip_if_same_context,omitempty"`
+	// Current catalog metadata used for automatic context selection.
+	MetadataJson  string `protobuf:"bytes,5,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReprocessItemImageRequest) Reset() {
@@ -619,6 +622,20 @@ func (x *ReprocessItemImageRequest) GetExpectedRevision() uint64 {
 	return 0
 }
 
+func (x *ReprocessItemImageRequest) GetSkipIfSameContext() bool {
+	if x != nil {
+		return x.SkipIfSameContext
+	}
+	return false
+}
+
+func (x *ReprocessItemImageRequest) GetMetadataJson() string {
+	if x != nil {
+		return x.MetadataJson
+	}
+	return ""
+}
+
 type ReprocessItemImageResponse struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -633,8 +650,10 @@ type ReprocessItemImageResponse struct {
 	TranscriptionJobId uint64 `protobuf:"varint,9,opt,name=transcription_job_id,json=transcriptionJobId,proto3" json:"transcription_job_id,omitempty"`
 	// Canonical AnnotationPage revision committed by this operation.
 	CanonicalRevision uint64 `protobuf:"varint,10,opt,name=canonical_revision,json=canonicalRevision,proto3" json:"canonical_revision,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// No new job or revision was created because the context was unchanged.
+	Unchanged     bool `protobuf:"varint,11,opt,name=unchanged,proto3" json:"unchanged,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReprocessItemImageResponse) Reset() {
@@ -737,6 +756,13 @@ func (x *ReprocessItemImageResponse) GetCanonicalRevision() uint64 {
 	return 0
 }
 
+func (x *ReprocessItemImageResponse) GetUnchanged() bool {
+	if x != nil {
+		return x.Unchanged
+	}
+	return false
+}
+
 var File_scribe_v1_process_proto protoreflect.FileDescriptor
 
 const file_scribe_v1_process_proto_rawDesc = "" +
@@ -800,14 +826,16 @@ const file_scribe_v1_process_proto_rawDesc = "" +
 	"context_id\x18\v \x01(\x04R\tcontextId\x12-\n" +
 	"\x12canonical_revision\x18\f \x01(\x04R\x11canonicalRevisionJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"R\x0ecorrected_hocrR\x0ecorrected_textR\n" +
-	"edit_count\"\xa3\x01\n" +
+	"edit_count\"\xf9\x01\n" +
 	"\x19ReprocessItemImageRequest\x12.\n" +
 	"\ritem_image_id\x18\x01 \x01(\x04B\n" +
 	"\xbaH\a\xc8\x01\x012\x02 \x00R\vitemImageId\x12\x1d\n" +
 	"\n" +
 	"context_id\x18\x02 \x01(\x04R\tcontextId\x127\n" +
 	"\x11expected_revision\x18\x03 \x01(\x04B\n" +
-	"\xbaH\a\xc8\x01\x012\x02 \x00R\x10expectedRevision\"\xe1\x02\n" +
+	"\xbaH\a\xc8\x01\x012\x02 \x00R\x10expectedRevision\x12/\n" +
+	"\x14skip_if_same_context\x18\x04 \x01(\bR\x11skipIfSameContext\x12#\n" +
+	"\rmetadata_json\x18\x05 \x01(\tR\fmetadataJson\"\xff\x02\n" +
 	"\x1aReprocessItemImageResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\"\n" +
@@ -822,7 +850,8 @@ const file_scribe_v1_process_proto_rawDesc = "" +
 	"\x05model\x18\b \x01(\tR\x05model\x120\n" +
 	"\x14transcription_job_id\x18\t \x01(\x04R\x12transcriptionJobId\x12-\n" +
 	"\x12canonical_revision\x18\n" +
-	" \x01(\x04R\x11canonicalRevision2\xb1\x03\n" +
+	" \x01(\x04R\x11canonicalRevision\x12\x1c\n" +
+	"\tunchanged\x18\v \x01(\bR\tunchanged2\xb1\x03\n" +
 	"\x16ImageProcessingService\x12b\n" +
 	"\x0fProcessImageURL\x12!.scribe.v1.ProcessImageURLRequest\x1a\".scribe.v1.ProcessImageURLResponse\"\b\x92\xb5\x18\x04\x10\x02\x18\x02\x12V\n" +
 	"\vProcessHOCR\x12\x1d.scribe.v1.ProcessHOCRRequest\x1a\x1e.scribe.v1.ProcessHOCRResponse\"\b\x92\xb5\x18\x04\x10\x02\x18\x02\x12_\n" +

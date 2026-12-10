@@ -267,6 +267,9 @@ func (m *Manager) authorizeConnectRule(ctx context.Context, principal Principal,
 
 	resourceIDField := strings.TrimSpace(rule.GetResourceIdField())
 	if resourceIDField == "" {
+		if rule.GetResource() == optionsv1.ResourceType_RESOURCE_TYPE_SYSTEM && !principal.IsAdmin {
+			return connect.Errorf(connect.CodePermissionDenied, "permission denied")
+		}
 		allowed, authErr := m.authorizeProcedure(ctx, principal, procedure, rule.GetLevel())
 		if authErr != nil {
 			return connect.NewError(connect.CodeInternal, authErr.Error()).WithCause(authErr)
@@ -779,6 +782,8 @@ func leastPrivilegedWorkspaceRole(left, right string) string {
 
 func requiredPermissionForProcedure(procedure string, level optionsv1.AccessLevel) string {
 	switch procedure {
+	case "/scribe.v1.TranscriptionService/SetTranscriptionPaused":
+		return ""
 	case "/scribe.v1.WorkspaceService/ListWorkspaceMembers", "/scribe.v1.WorkspaceService/UpdateWorkspace", "/scribe.v1.WorkspaceService/AddWorkspaceMember", "/scribe.v1.WorkspaceService/UpdateWorkspaceMember", "/scribe.v1.WorkspaceService/DeleteWorkspaceMember":
 		return ""
 	case "/scribe.v1.WorkspaceService/ListWorkspaces":

@@ -35,3 +35,20 @@ func TestAddProvenance(t *testing.T) {
 		}
 	}
 }
+
+func TestAddClassificationProvenanceEscapesMetadata(t *testing.T) {
+	got := AddClassificationProvenance(`<html><head></head><body/></html>`, `{"prompt":"x<&'"}`)
+	if !strings.Contains(got, "tpme.application_parameters") || !strings.Contains(got, "&lt;&amp;&#39;") {
+		t.Fatal(got)
+	}
+	decoder := xml.NewDecoder(strings.NewReader(got))
+	for {
+		_, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

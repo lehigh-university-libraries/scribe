@@ -1,5 +1,15 @@
 # Job recovery
 
+System administrators can choose **Stop all transcription** on the workspace
+homepage. This pauses transcription claims across every workspace and cancels
+pending and running transcription jobs. Active attempts lose their lease; a
+worker detects cancellation on its next lease check, normally within five
+seconds. New transcription requests can still be queued while paused. Use
+**Resume transcription** to allow those new requests to run; canceled jobs
+remain canceled. The control does not stop ingestion, segmentation already in
+progress, exports, or other background workers. To halt those as well, stop
+the API and worker services as described in the deployment guide.
+
 Workers use leases, an immutable context snapshot, and a non-null canonical
 input page revision. Every claim inserts a `transcription_job_attempts` row with
 the attempt number, snapshot, input revision, owner, opaque token, and start

@@ -51,3 +51,11 @@ ollama:
   models:
     glm-ocr:bf16:
       manifest_digest: "89d735dd9c07791953756edd275e5501464df61288b1cd5486c5c50c8c058b32"
+
+lighton:
+  model: lightonocr3-4b-bf16
+  base_image: docker.io/vllm/vllm-openai@sha256:5f5e535216848d0c52159c8c13a0af04be5f6fe1a84e79914300610796f76d40
+  repository: lightonai/LightOnOCR-3-4B
+  revision: b71010f095dc3735de7ee6b9969bff8f8f50b39a
+  weights_sha256: 6b0dab74a2dab02d5b10ca56322255024ed8dca35c02746b42e9f296aaeb4e67
+  region: us-east4

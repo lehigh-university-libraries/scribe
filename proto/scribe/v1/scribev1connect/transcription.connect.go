@@ -24,6 +24,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// TranscriptionServiceSetTranscriptionPausedProcedure is the procedure name of the
+	// TranscriptionService's SetTranscriptionPaused RPC.
+	TranscriptionServiceSetTranscriptionPausedProcedure = "/scribe.v1.TranscriptionService/SetTranscriptionPaused"
 	// TranscriptionServiceCreateTranscriptionJobProcedure is the procedure name of the
 	// TranscriptionService's CreateTranscriptionJob RPC.
 	TranscriptionServiceCreateTranscriptionJobProcedure = "/scribe.v1.TranscriptionService/CreateTranscriptionJob"
@@ -42,6 +45,13 @@ const (
 )
 
 var (
+	transcriptionServiceSetTranscriptionPausedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_scribe_v1_transcription_proto.Services().ByName("TranscriptionService").Methods().ByName("SetTranscriptionPaused"),
+			Procedure:  TranscriptionServiceSetTranscriptionPausedProcedure,
+		}
+	})
 	transcriptionServiceCreateTranscriptionJobSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -81,6 +91,8 @@ var (
 
 // TranscriptionServiceClient is a client for the scribe.v1.TranscriptionService service.
 type TranscriptionServiceClient interface {
+	// System administrators can halt all transcription workers and cancel work.
+	SetTranscriptionPaused(context.Context, *v1.SetTranscriptionPausedRequest) (*v1.SetTranscriptionPausedResponse, error)
 	// CreateTranscriptionJob enqueues a new batch transcription job for an image.
 	CreateTranscriptionJob(context.Context, *v1.CreateTranscriptionJobRequest) (*v1.CreateTranscriptionJobResponse, error)
 	// CancelTranscriptionJob fences any active worker and is idempotent for a
@@ -124,6 +136,8 @@ func (s TranscriptionServiceStreamTranscriptionJobClientStream) Close() error {
 
 // TranscriptionServiceHandler is an implementation of the scribe.v1.TranscriptionService service.
 type TranscriptionServiceHandler interface {
+	// System administrators can halt all transcription workers and cancel work.
+	SetTranscriptionPaused(context.Context, *v1.SetTranscriptionPausedRequest) (*v1.SetTranscriptionPausedResponse, error)
 	// CreateTranscriptionJob enqueues a new batch transcription job for an image.
 	CreateTranscriptionJob(context.Context, *v1.CreateTranscriptionJobRequest) (*v1.CreateTranscriptionJobResponse, error)
 	// CancelTranscriptionJob fences any active worker and is idempotent for a
@@ -143,6 +157,7 @@ type TranscriptionServiceHandler interface {
 func RegisterTranscriptionServiceHandler(server *connect.Server, svc TranscriptionServiceHandler) {
 	adapter := transcriptionServiceHandler{svc: svc}
 	server.Register(
+		connect.Method{Spec: transcriptionServiceSetTranscriptionPausedSpec(), Handler: adapter.setTranscriptionPaused},
 		connect.Method{Spec: transcriptionServiceCreateTranscriptionJobSpec(), Handler: adapter.createTranscriptionJob},
 		connect.Method{Spec: transcriptionServiceCancelTranscriptionJobSpec(), Handler: adapter.cancelTranscriptionJob},
 		connect.Method{Spec: transcriptionServiceGetTranscriptionJobSpec(), Handler: adapter.getTranscriptionJob},
@@ -170,6 +185,10 @@ func (s TranscriptionServiceStreamTranscriptionJobServerStream) Send(res *v1.Str
 // UnimplementedTranscriptionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTranscriptionServiceHandler struct{}
 
+func (UnimplementedTranscriptionServiceHandler) SetTranscriptionPaused(context.Context, *v1.SetTranscriptionPausedRequest) (*v1.SetTranscriptionPausedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "scribe.v1.TranscriptionService.SetTranscriptionPaused is not implemented")
+}
+
 func (UnimplementedTranscriptionServiceHandler) CreateTranscriptionJob(context.Context, *v1.CreateTranscriptionJobRequest) (*v1.CreateTranscriptionJobResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "scribe.v1.TranscriptionService.CreateTranscriptionJob is not implemented")
 }
@@ -192,6 +211,14 @@ func (UnimplementedTranscriptionServiceHandler) StreamTranscriptionJob(context.C
 
 type transcriptionServiceClient struct {
 	client *connect.Client
+}
+
+func (c *transcriptionServiceClient) SetTranscriptionPaused(ctx context.Context, req *v1.SetTranscriptionPausedRequest) (*v1.SetTranscriptionPausedResponse, error) {
+	var res v1.SetTranscriptionPausedResponse
+	if err := c.client.CallUnary(ctx, transcriptionServiceSetTranscriptionPausedSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func (c *transcriptionServiceClient) CreateTranscriptionJob(ctx context.Context, req *v1.CreateTranscriptionJobRequest) (*v1.CreateTranscriptionJobResponse, error) {
@@ -235,6 +262,18 @@ func (c *transcriptionServiceClient) StreamTranscriptionJob(ctx context.Context,
 }
 
 type transcriptionServiceHandler struct{ svc TranscriptionServiceHandler }
+
+func (h transcriptionServiceHandler) setTranscriptionPaused(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetTranscriptionPausedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetTranscriptionPaused(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
 
 func (h transcriptionServiceHandler) createTranscriptionJob(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.CreateTranscriptionJobRequest

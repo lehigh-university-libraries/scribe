@@ -24,7 +24,8 @@ SELECT
   created_at,
   updated_at
 FROM transcription_jobs
-WHERE (
+WHERE (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
+  AND ((
     status = 'pending'
     AND (retry_after IS NULL OR retry_after <= NOW())
     AND attempt_count < max_attempts
@@ -32,7 +33,7 @@ WHERE (
     status = 'running'
     AND lease_until IS NOT NULL
     AND lease_until < NOW()
-  )
+  ))
 ORDER BY created_at ASC
 LIMIT 1
 FOR UPDATE SKIP LOCKED;
@@ -104,6 +105,7 @@ SELECT
   updated_at
 FROM transcription_jobs
 WHERE created_at < sqlc.arg(cutoff)
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND (
     (
       status = 'pending'
@@ -122,6 +124,7 @@ FOR UPDATE SKIP LOCKED;
 -- name: ListRecoverableTranscriptionJobIDs :many
 SELECT id FROM transcription_jobs
 WHERE created_at < sqlc.arg(cutoff)
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND ((status = 'pending' AND (retry_after IS NULL OR retry_after <= NOW()) AND attempt_count < max_attempts)
     OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < NOW()))
 ORDER BY created_at ASC
@@ -153,7 +156,8 @@ SELECT
   created_at,
   updated_at
 FROM transcription_jobs
-WHERE id = sqlc.arg(id)
+WHERE transcription_jobs.id = sqlc.arg(id)
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND (
     (
       status = 'pending'
@@ -256,7 +260,8 @@ UPDATE transcription_jobs
 SET
   lease_until = sqlc.arg(lease_until),
   updated_at = NOW()
-WHERE id = sqlc.arg(id)
+WHERE transcription_jobs.id = sqlc.arg(id)
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND attempt_count = sqlc.arg(attempt_number)
   AND input_revision = sqlc.arg(input_revision)
   AND COALESCE(locked_by, '') = sqlc.arg(lease_token)
@@ -282,3 +287,12 @@ WHERE id = sqlc.arg(id)
   AND status = 'running'
   AND lease_until IS NOT NULL
   AND lease_until > NOW();
+
+-- name: SetTranscriptionPaused :exec
+UPDATE transcription_control SET paused = ? WHERE id = 1;
+
+-- name: GetTranscriptionPaused :one
+SELECT paused FROM transcription_control WHERE id = 1;
+
+-- name: ListActiveTranscriptionJobsForStop :many
+SELECT id FROM transcription_jobs WHERE status IN ('pending', 'running') ORDER BY id LIMIT 100;

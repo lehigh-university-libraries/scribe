@@ -20,6 +20,7 @@ nav = [
     "concepts/contexts.md",
     "concepts/canonical-iiif.md",
     "concepts/segmentation-evaluation.md",
+    "concepts/page-classification-ideas.md",
     "concepts/processing-pipeline.md",
     "concepts/permissions.md"
   ]},

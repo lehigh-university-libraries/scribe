@@ -3,6 +3,7 @@
 locals {
   ocr_image_names = merge(
     { "segmentor" = "scribe-segmentor" },
+    local.is_prod_workspace ? { "lighton" = "scribe-lightonocr3-1b-q8" } : {},
     { for key in keys(local.kraken_segmentation_models) : "kraken-seg/${key}" => "scribe-ks-${substr(md5(key), 0, 8)}" if key != local.kraken_default_segmentation_key },
     local.shared_ollama_services_enabled ? { for model in local.ollama_models : "ollama/${model}" => local.ollama_service_names[model] } : {},
   )

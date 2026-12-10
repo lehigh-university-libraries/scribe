@@ -3,10 +3,9 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${1:?Provide the segmentor image to test}"
-docker run --rm --network none --tmpfs /tmp:rw,nosuid,nodev,size=1g \
-  --mount "type=bind,src=${root_dir}/config/readiness-smoke.png.base64,dst=/tmp/fixture.base64,readonly" \
+docker run --rm -i --network none --tmpfs /tmp:rw,nosuid,nodev,size=1g \
   --entrypoint /bin/sh "$image" -ec '
-    base64 -d /tmp/fixture.base64 > /tmp/layout-smoke.png
+    base64 -d > /tmp/layout-smoke.png
     paddleocr layout_detection -i /tmp/layout-smoke.png \
       --model_name PP-DocLayoutV3 --model_dir /models/pp-doclayout-v3 \
       --device cpu --save_path /tmp/layout-smoke
@@ -19,4 +18,4 @@ docker run --rm --network none --tmpfs /tmp:rw,nosuid,nodev,size=1g \
       grep -q "\"cuts\"" /tmp/kraken-smoke.json
       grep -q "\"text\"" /tmp/kraken-smoke.json
     done
-  '
+  ' < "${root_dir}/config/readiness-smoke.png.base64"

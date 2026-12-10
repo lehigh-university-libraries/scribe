@@ -156,23 +156,23 @@ Install it as `secrets/GOOGLE_APPLICATION_CREDENTIALS`, mode 640 with the
 keeps the old file mount. Run `login-onprem-registry.sh` again, verify a real
 transcription, and remove the temporary operator and VM copies of the new key.
 
-## On-premises LightOnOCR
+## Cloud Run LightOnOCR
 
-The `isle-preserve` Kubernetes manifests deploy LightOnOCR 3 4B at
-`https://isle-microservices.cc.lehigh.edu/lighton`. The endpoint is accessible
-only on the on-premises network and does not require an API key. Configure
-`LIGHTON_URL` to that value in the Scribe VM environment, then recreate the API
-and worker containers. The Terraform `onprem_environment` output provides the
-same URL. Remove any old `LIGHTON_AUDIENCE`, `CHANDRA_URL`, and
-`CHANDRA_AUDIENCE` settings that referred to Cloud Run. The Kubernetes
-deployment pins the model revision and vLLM image and
-runs the model in FP16; it needs a compatible NVIDIA GPU with sufficient memory.
-The old Cloud Run LightOn and Chandra services are removed by Terraform.
-
-Before applying that removal, deploy the Kubernetes manifests, verify its
-readiness and run a representative transcription from Scribe. Confirm the
-cluster can pull the image and download the pinned model. If the GPU cannot run
-the model, retain the existing services until the on-premises deployment works.
+The OCR image pipeline builds the pinned LightOnOCR 3 4B model for Cloud Run.
+After the image is published, apply Terraform in production. Set `LIGHTON_URL`
+and `LIGHTON_AUDIENCE` from the `onprem_environment` output, then recreate the
+API and worker. The VM identity receives the private service's invoker role.
+Verify a transcription before retiring any existing on-premises deployment.
 
 LightOn transcribes each canonical line crop in image-only mode. Scribe keeps
 the line geometry and checkpoints each completed line.
+
+## Stop processing
+
+To halt processing and new uploads on the Scribe VM, run
+`docker compose stop api worker`. This interrupts active work and also makes
+the Scribe API unavailable. Jobs already in the durable queue are retained;
+they can resume when the services restart with `docker compose up -d api worker`.
+Stopping the worker alone does not stop uploads processed by API requests.
+Individual transcription jobs can be canceled through the transcription API;
+stopping the services does not cancel or delete queued jobs.

@@ -144,8 +144,7 @@ message ReprocessItemImageRequest {
     (buf.validate.field).required = true,
     (buf.validate.field).uint64.gt = 0
   ];
-  // Explicit processing context, or zero to resolve the workspace/default
-  // context before reserving provider work.
+  // Explicit processing context, or zero to classify and select one.
   uint64 context_id = 2;
   // Exact canonical AnnotationPage revision the caller reviewed. This is both
   // the optimistic-concurrency fence and the stable operation identity used to
@@ -154,6 +153,10 @@ message ReprocessItemImageRequest {
     (buf.validate.field).required = true,
     (buf.validate.field).uint64.gt = 0
   ];
+  // Leave the page unchanged when its current job already uses this context.
+  bool skip_if_same_context = 4;
+  // Current catalog metadata used for automatic context selection.
+  string metadata_json = 5;
 }
 
 message ReprocessItemImageResponse {
@@ -169,6 +172,8 @@ message ReprocessItemImageResponse {
   uint64 transcription_job_id = 9;
   // Canonical AnnotationPage revision committed by this operation.
   uint64 canonical_revision = 10;
+  // No new job or revision was created because the context was unchanged.
+  bool unchanged = 11;
 }
 
 service ImageProcessingService {

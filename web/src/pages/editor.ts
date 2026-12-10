@@ -234,6 +234,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   let monitoredJobReconcile: (() => Promise<void>) | null = null;
   let activationSequence = 0;
   let canvasImageRegistry: CanvasImageRegistry | null = null;
+  let itemImageIDs: string[] = [];
   let editorManifestObjectURL = "";
   const remoteRebaseReady = new Set<string>();
   const readyTranscriptionOverlays = new Set<string>();
@@ -248,7 +249,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   }
 
   function syncBeforeUnloadGuard(): void {
-    const shouldGuard = hasDirtyWindows();
+    const shouldGuard = hasDirtyWindows() || reprocessInFlight;
     if (shouldGuard === beforeUnloadRegistered) return;
     if (shouldGuard) {
       window.addEventListener("beforeunload", handleBeforeUnload);
@@ -353,6 +354,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     const targetWindowID = activeWindowID;
     reprocessInFlight = true;
     reprocessNav.disabled = true;
+    reprocessAllNav.disabled = true;
     retranscribeNav.disabled = true;
     publishBatchState("Preparing the canonical page for reprocessing...", true);
     setBatchBanner(
@@ -435,6 +437,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     } finally {
       reprocessInFlight = false;
       reprocessNav.disabled = false;
+      reprocessAllNav.disabled = false;
       retranscribeNav.disabled = false;
     }
   }
@@ -446,6 +449,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     const targetItemImageID = activeItemImageID;
     reprocessInFlight = true;
     reprocessNav.disabled = true;
+    reprocessAllNav.disabled = true;
     retranscribeNav.disabled = true;
     publishBatchState("Preparing to retranscribe the current lines...", true);
     try {
@@ -488,6 +492,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     } finally {
       reprocessInFlight = false;
       reprocessNav.disabled = false;
+      reprocessAllNav.disabled = false;
       retranscribeNav.disabled = false;
     }
   }
@@ -531,6 +536,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
   const reprocessNav = document.getElementById(
     "reprocess-nav",
   ) as HTMLButtonElement;
+  const reprocessAllNav = document.getElementById("reprocess-all-nav") as HTMLButtonElement;
   const reprocessMenu = document.getElementById(
     "reprocess-menu",
   ) as HTMLDetailsElement;
@@ -1928,6 +1934,62 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     reprocessMenu.open = false;
     void handleFullReprocess();
   };
+  const handleReprocessAllClick = () => {
+    reprocessMenu.open = false;
+    if (reprocessInFlight || itemImageIDs.length < 2) return;
+    if (!window.confirm(`Reprocess all ${itemImageIDs.length} pages? This replaces their existing segmentation and transcription. Keep this tab open until all pages have started.`)) return;
+    const contextID = selectedReprocessContextID;
+    const ids = [...itemImageIDs];
+    void (async () => {
+      reprocessInFlight = true;
+      syncBeforeUnloadGuard();
+      reprocessNav.disabled = true;
+      reprocessAllNav.disabled = true;
+      retranscribeNav.disabled = true;
+      let completed = 0;
+      try {
+        if (hasDirtyWindows() && !(await requestSave())) {
+          throw new Error("Pending edits could not be saved.");
+        }
+        for (const imageID of ids) {
+          if (editorDisposed) return;
+          if (hasDirtyWindows()) throw new Error("New unsaved edits were made; save them before continuing.");
+          publishBatchState(`Reprocessing page ${completed + 1} of ${ids.length}; keep this tab open...`, true);
+          const pageContext = contextID === "0" ? await processingContextForItemImage(imageID) : contextID;
+          const page = await getAnnotationPage(imageID);
+          if (hasDirtyWindows()) throw new Error("New unsaved edits were made; save them before continuing.");
+          const result = await reprocessItemImage(imageID, pageContext, page.revision);
+          if (uint64ToString(result.itemImageId) !== imageID || result.transcriptionJobId <= 0n) {
+            throw new Error(`Page ${completed + 1} returned an invalid transcription job.`);
+          }
+          processingContexts.set(imageID, pageContext);
+          completed++;
+          if (activeItemImageID === imageID) {
+            processingContextID = pageContext;
+            requestedJobID = result.transcriptionJobId;
+            requestedJobItemImageID = imageID;
+            const route = new URL(window.location.href);
+            route.searchParams.set("jobId", result.transcriptionJobId.toString());
+            window.history.replaceState(window.history.state, "", route);
+            void monitoredJobReconcile?.().catch(() => {});
+            document.dispatchEvent(new CustomEvent("scribe:reload-annotations", {
+              detail: { canvasId: activeCanvasID, itemImageId: imageID, windowId: activeWindowID },
+            }));
+          }
+        }
+        publishBatchState(`Started reprocessing ${completed} pages.`, true);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Reprocessing failed.";
+        publishBatchState(`Reprocessed ${completed} of ${ids.length} pages. ${message}`, false);
+      } finally {
+        reprocessInFlight = false;
+        syncBeforeUnloadGuard();
+        reprocessNav.disabled = false;
+        reprocessAllNav.disabled = false;
+        retranscribeNav.disabled = false;
+      }
+    })();
+  };
   brandNav.addEventListener("click", handleHomeNavigationClick);
   homeNav.addEventListener("click", handleHomeNavigationClick);
   const handleRetranscribeClick = () => {
@@ -1935,6 +1997,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     void handleRetranscribe();
   };
   reprocessNav.addEventListener("click", handleReprocessClick);
+  reprocessAllNav.addEventListener("click", handleReprocessAllClick);
   retranscribeNav.addEventListener("click", handleRetranscribeClick);
   const handleDirtyState = (event: Event) => {
     const detail = (event as CustomEvent<{ dirty: boolean; windowId: string }>)
@@ -2243,6 +2306,7 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       brandNav.removeEventListener("click", handleHomeNavigationClick);
       homeNav.removeEventListener("click", handleHomeNavigationClick);
       reprocessNav.removeEventListener("click", handleReprocessClick);
+      reprocessAllNav.removeEventListener("click", handleReprocessAllClick);
       retranscribeNav.removeEventListener("click", handleRetranscribeClick);
       window.removeEventListener("popstate", handlePopState);
       window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -2373,6 +2437,9 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
       }
     } catch { /* Imported items need not have a repository manifest URL. */ }
     canvasImageRegistry = createCanvasImageRegistry(editorManifest.item.images);
+    itemImageIDs = editorManifest.item.images.map((image) => uint64ToString(image.id));
+    reprocessAllNav.classList.toggle("hidden", itemImageIDs.length < 2);
+    reprocessAllNav.classList.toggle("flex", itemImageIDs.length >= 2);
     if (!canvasImageRegistry.hasItemImageId(runItemImageID)) {
       throw new Error("The selected item image is not part of this item.");
     }

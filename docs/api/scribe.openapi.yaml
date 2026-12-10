@@ -1916,6 +1916,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/scribe.v1.ListTranscriptionJobsResponse'
+  /scribe.v1.TranscriptionService/SetTranscriptionPaused:
+    post:
+      tags:
+        - scribe.v1.TranscriptionService
+      summary: System administrators can halt all transcription workers and cancel work.
+      description: System administrators can halt all transcription workers and cancel work.
+      operationId: scribe.v1.TranscriptionService.SetTranscriptionPaused
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/scribe.v1.SetTranscriptionPausedRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/scribe.v1.SetTranscriptionPausedResponse'
+      security:
+        - SessionCookie: []
   /scribe.v1.TranscriptionService/StreamTranscriptionJob:
     post:
       tags:
@@ -4845,9 +4883,7 @@ components:
             - string
           title: context_id
           format: int64
-          description: |-
-            Explicit processing context, or zero to resolve the workspace/default
-             context before reserving provider work.
+          description: Explicit processing context, or zero to classify and select one.
         expectedRevision:
           exclusiveMinimum: 0
           type:
@@ -4859,6 +4895,14 @@ components:
             Exact canonical AnnotationPage revision the caller reviewed. This is both
              the optimistic-concurrency fence and the stable operation identity used to
              deduplicate retries before invoking an expensive segmentation provider.
+        skipIfSameContext:
+          type: boolean
+          title: skip_if_same_context
+          description: Leave the page unchanged when its current job already uses this context.
+        metadataJson:
+          type: string
+          title: metadata_json
+          description: Current catalog metadata used for automatic context selection.
       title: ReprocessItemImageRequest
       required:
         - itemImageId
@@ -4911,6 +4955,10 @@ components:
           title: canonical_revision
           format: int64
           description: Canonical AnnotationPage revision committed by this operation.
+        unchanged:
+          type: boolean
+          title: unchanged
+          description: No new job or revision was created because the context was unchanged.
       title: ReprocessItemImageResponse
       additionalProperties: false
     scribe.v1.ResolveContextRequest:
@@ -5139,6 +5187,25 @@ components:
             type: string
           title: reviewed_annotation_ids
       title: SetLineReviewResponse
+      additionalProperties: false
+    scribe.v1.SetTranscriptionPausedRequest:
+      type: object
+      properties:
+        paused:
+          type: boolean
+          title: paused
+      title: SetTranscriptionPausedRequest
+      additionalProperties: false
+    scribe.v1.SetTranscriptionPausedResponse:
+      type: object
+      properties:
+        paused:
+          type: boolean
+          title: paused
+        canceledJobs:
+          type: integer
+          title: canceled_jobs
+      title: SetTranscriptionPausedResponse
       additionalProperties: false
     scribe.v1.SplitLineIntoTwoLinesRequest:
       type: object
@@ -5597,6 +5664,9 @@ components:
           description: |-
             Pages in the workspace whose canonical AnnotationPage has OCR annotations,
              whether from a transcription job or an hOCR import.
+        processingPaused:
+          type: boolean
+          title: processing_paused
       title: TranscriptionQueueSummary
       additionalProperties: false
     scribe.v1.UpdateContextRequest:

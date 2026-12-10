@@ -318,6 +318,13 @@ func (s *TranscriptionJobStore) Create(ctx context.Context, itemImageID uint64, 
 	if err != nil {
 		return 0, fmt.Errorf("lock transcription job context: %w", err)
 	}
+	if processingContext.AutoRoute {
+		lockedContext.AutoRoute = true
+		contextSnapshot, err = json.Marshal(lockedContext)
+		if err != nil {
+			return 0, err
+		}
+	}
 	contextID := nullableUint64(lockedContext.ID)
 	id, err := s.createLocked(ctx, queries, workspaceID, itemImageID, contextID, contextSnapshot, ErrTranscriptionCanonicalPageRequired, func() (sql.Result, error) {
 		return queries.CreateTranscriptionJobManual(ctx, db.CreateTranscriptionJobManualParams{
@@ -787,6 +794,39 @@ func (s *TranscriptionJobStore) Cancel(ctx context.Context, id uint64) error {
 		return fmt.Errorf("commit transcription cancellation: %w", err)
 	}
 	return nil
+}
+
+// SetProcessingPaused stops new claims deployment-wide. When pausing, all
+// currently active jobs are canceled and their lease fences are invalidated.
+func (s *TranscriptionJobStore) SetProcessingPaused(ctx context.Context, paused bool) (uint32, error) {
+	if err := s.q.SetTranscriptionPaused(ctx, paused); err != nil {
+		return 0, err
+	}
+	if !paused {
+		return 0, nil
+	}
+	var canceled uint32
+	for {
+		ids, err := s.q.ListActiveTranscriptionJobsForStop(ctx)
+		if err != nil {
+			return canceled, err
+		}
+		if len(ids) == 0 {
+			return canceled, nil
+		}
+		for _, id := range ids {
+			if err := s.Cancel(ctx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return canceled, err
+			}
+			if canceled < ^uint32(0) {
+				canceled++
+			}
+		}
+	}
+}
+
+func (s *TranscriptionJobStore) ProcessingPaused(ctx context.Context) (bool, error) {
+	return s.q.GetTranscriptionPaused(ctx)
 }
 
 func (s *TranscriptionJobStore) ExtendLease(ctx context.Context, fence TranscriptionAttemptFence, leaseDuration time.Duration) error {

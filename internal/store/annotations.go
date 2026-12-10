@@ -726,6 +726,13 @@ func (s *AnnotationStore) savePage(
 		if contextErr != nil {
 			return annotationPageSaveResult{}, fmt.Errorf("lock reprocess context: %w", contextErr)
 		}
+		if options.reprocess.Context.Classification != nil {
+			lockedContext.Classification = options.reprocess.Context.Classification
+			snapshot, contextErr = json.Marshal(lockedContext)
+			if contextErr != nil {
+				return annotationPageSaveResult{}, contextErr
+			}
+		}
 		commitCopy := *options.reprocess
 		commitCopy.Context = lockedContext
 		lockedReprocessCommit = &commitCopy

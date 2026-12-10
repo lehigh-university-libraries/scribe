@@ -147,6 +147,7 @@ message TranscriptionQueueSummary {
   // Pages in the workspace whose canonical AnnotationPage has OCR annotations,
   // whether from a transcription job or an hOCR import.
   int64 transcribed_pages = 4;
+  bool processing_paused = 5;
 }
 
 // StreamTranscriptionJobRequest opens a server-sent-events stream for a job.
@@ -163,6 +164,15 @@ message StreamTranscriptionJobResponse {
   TranscriptionJob job = 1;
 }
 
+message SetTranscriptionPausedRequest {
+  bool paused = 1;
+}
+
+message SetTranscriptionPausedResponse {
+  bool paused = 1;
+  uint32 canceled_jobs = 2;
+}
+
 message CancelTranscriptionJobRequest {
   uint64 job_id = 1 [
     (buf.validate.field).required = true,
@@ -175,6 +185,14 @@ message CancelTranscriptionJobResponse {
 }
 
 service TranscriptionService {
+  // System administrators can halt all transcription workers and cancel work.
+  rpc SetTranscriptionPaused(SetTranscriptionPausedRequest) returns (SetTranscriptionPausedResponse) {
+    option (scribe.v1.options.v1.authz) = {
+      resource: RESOURCE_TYPE_SYSTEM
+      level: ACCESS_LEVEL_ADMIN
+      session_only: true
+    };
+  }
   // CreateTranscriptionJob enqueues a new batch transcription job for an image.
   rpc CreateTranscriptionJob(CreateTranscriptionJobRequest) returns (CreateTranscriptionJobResponse) {
     option (scribe.v1.options.v1.authz) = {

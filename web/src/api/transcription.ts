@@ -24,6 +24,10 @@ function client() {
   return createClient(TranscriptionService, getTransport());
 }
 
+export async function setTranscriptionPaused(paused: boolean): Promise<void> {
+  await client().setTranscriptionPaused({ paused });
+}
+
 export async function createTranscriptionJob(itemImageId: bigint, contextId?: bigint, failIfActive = false): Promise<bigint> {
   const resp = await client().createTranscriptionJob({
     itemImageId,

@@ -2,13 +2,38 @@ package providerregistry
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
+	"github.com/lehigh-university-libraries/htr/pkg/classification"
 	"github.com/lehigh-university-libraries/htr/pkg/gemini"
 	"github.com/lehigh-university-libraries/htr/pkg/openai"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
 	"github.com/lehigh-university-libraries/scribe/internal/uploadlimits"
 )
+
+// ClassificationModel is a server-owned capability, not a workspace endpoint.
+const ClassificationModel = "gemini-3.5-flash-lite"
+
+// NewClassificationClient uses the workspace Gemini credential and the same
+// fixed vendor endpoint and request limits as transcription.
+func (p Provider) NewClassificationClient() (providers.Client, error) {
+	if p.ID != "gemini" {
+		return nil, providers.NewError(providers.ErrorInvalidRequest, 0, false, nil)
+	}
+	endpoint, err := registeredProviderEndpoint(p, ClassificationModel, EndpointVendor)
+	if err != nil {
+		return nil, err
+	}
+	client, err := gemini.NewClient(gemini.Options{
+		HTTPClient: diagnosticHTTPClient(p.vendorHTTPClient), Endpoint: endpoint.URL,
+		APIKey: providerCredentialSource(p), Timeout: p.Limits.Timeout,
+		MaxImageBytes: uploadlimits.MaxImageBytes, MaxResponseBytes: p.Limits.MaxResponseBytes,
+		ThinkingLevel: "minimal", MaxOutputTokens: 1024, OmitTemperature: true,
+		ResponseJSONSchema: json.RawMessage(classification.Schema),
+	})
+	return bindRegisteredModel(client, ClassificationModel, err)
+}
 
 const (
 	providerAPIKeyField = "api_key"

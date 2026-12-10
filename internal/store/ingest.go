@@ -119,6 +119,13 @@ func (s *AnnotationStore) CommitManifestIngest(ctx context.Context, commit Manif
 		if contextErr != nil {
 			return ManifestIngestResult{}, fmt.Errorf("commit manifest ingest: lock context: %w", contextErr)
 		}
+		if commit.TranscriptionContext.AutoRoute {
+			lockedContext.AutoRoute = true
+			snapshot, contextErr = json.Marshal(lockedContext)
+			if contextErr != nil {
+				return ManifestIngestResult{}, contextErr
+			}
+		}
 		contextSnapshot = snapshot
 		value := lockedContext.ID
 		contextID = &value
@@ -355,6 +362,13 @@ func (s *AnnotationStore) CommitSingleFileIngest(ctx context.Context, commit Sin
 		lockedContext, contextSnapshot, contextErr := lockContextSnapshotForWorkspace(ctx, queries, commit.TranscriptionContext.ID, workspaceID)
 		if contextErr != nil {
 			return SingleFileIngestResult{}, fmt.Errorf("commit single-file ingest: lock context: %w", contextErr)
+		}
+		if commit.TranscriptionContext.AutoRoute {
+			lockedContext.AutoRoute = true
+			contextSnapshot, contextErr = json.Marshal(lockedContext)
+			if contextErr != nil {
+				return SingleFileIngestResult{}, contextErr
+			}
 		}
 		contextID := lockedContext.ID
 		jobID, err = queries.CreateTranscriptionJob(ctx, db.CreateTranscriptionJobParams{

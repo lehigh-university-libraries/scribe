@@ -409,6 +409,7 @@ func (h *Handler) StartUploadBatch(ctx context.Context, req *scribev1.StartUploa
 	if err != nil {
 		return nil, resolveContextConnectError(err)
 	}
+	resolvedContext.AutoRoute = req.GetContextId() == 0
 	name := strings.TrimSpace(req.GetName())
 	if name == "" {
 		name = files[0].Filename
@@ -612,15 +613,19 @@ func (h *Handler) UploadItemImage(ctx context.Context, req *scribev1.UploadItemI
 	pctx.SegmentOnly = true
 	callCtx := withStorageQuotaReservation(leaseCtx, storageReservation)
 	callCtx = hocr.WithProviderCallMetadata(callCtx, workspaceID, "", nil, &contextID)
-	releaseProcessing, err := h.acquireSegmentationProcessingSlot(leaseCtx, workspaceID, processingContext)
-	if err != nil {
-		if leaseErr := markLeaseFailure(leaseFailure()); leaseErr != nil {
-			return nil, uploadBatchConnectError(leaseErr)
-		}
-		return nil, err
-	}
 	attemptPublicError = uploadBatchFailureMessage(uploadBatchFailureSegmentationOutput, nil)
 	result, err := func() (*ocrhandlers.ProcessResult, error) {
+		if processingContext.AutoRoute {
+			imageURL, storeErr := h.ocr.StoreUploadedImage(callCtx, batchFile.Filename, imageData)
+			if storeErr != nil {
+				return nil, storeErr
+			}
+			return &ocrhandlers.ProcessResult{ImageURL: imageURL, StoredBytes: uint64(len(imageData)), HOCR: hocr.ConvertHOCRLinesToXML(nil, int(imageWidth), int(imageHeight)), Provider: "pending", Model: "pending"}, nil
+		}
+		releaseProcessing, acquireErr := h.acquireSegmentationProcessingSlot(leaseCtx, workspaceID, processingContext)
+		if acquireErr != nil {
+			return nil, acquireErr
+		}
 		defer releaseProcessing()
 		return h.ocr.ProcessImageUploadWithContext(callCtx, batchFile.Filename, imageData, pctx)
 	}()
@@ -1089,6 +1094,7 @@ func (h *Handler) commitManifestItem(ctx context.Context, request manifestItemCo
 			resolved, err = h.contexts.GetForWorkspace(ctx, *request.RequestedContextID, workspaceID)
 		} else {
 			resolved, _, err = h.contexts.ResolveForWorkspace(ctx, workspaceID, nil)
+			resolved.AutoRoute = true
 		}
 		if err != nil {
 			return store.ManifestIngestResult{}, fmt.Errorf("resolve manifest transcription context: %w", err)

@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 const finishTranscriptionJobAttemptManual = `-- name: FinishTranscriptionJobAttemptManual :execresult
@@ -187,4 +188,30 @@ func (q *Queries) ListTranscriptionJobAttemptsManual(ctx context.Context, jobID 
 		return nil, err
 	}
 	return items, nil
+}
+
+const pinTranscriptionJobAttemptContext = `-- name: PinTranscriptionJobAttemptContext :execresult
+UPDATE transcription_job_attempts
+SET context_snapshot = ?
+WHERE job_id = ? AND attempt_number = ?
+  AND input_revision = ? AND lease_token = ?
+  AND outcome = 'running'
+`
+
+type PinTranscriptionJobAttemptContextParams struct {
+	ContextSnapshot json.RawMessage `json:"context_snapshot"`
+	JobID           uint64          `json:"job_id"`
+	AttemptNumber   uint32          `json:"attempt_number"`
+	InputRevision   uint64          `json:"input_revision"`
+	LeaseToken      string          `json:"lease_token"`
+}
+
+func (q *Queries) PinTranscriptionJobAttemptContext(ctx context.Context, arg PinTranscriptionJobAttemptContextParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, pinTranscriptionJobAttemptContext,
+		arg.ContextSnapshot,
+		arg.JobID,
+		arg.AttemptNumber,
+		arg.InputRevision,
+		arg.LeaseToken,
+	)
 }

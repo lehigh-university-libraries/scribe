@@ -987,6 +987,41 @@ func (q *Queries) PermanentlyFailTranscriptionJobManual(ctx context.Context, arg
 	)
 }
 
+const pinTranscriptionJobContext = `-- name: PinTranscriptionJobContext :execresult
+UPDATE transcription_jobs
+SET context_id = ?, context_snapshot = ?
+WHERE id = ? AND status = 'running'
+  AND workspace_id = ? AND item_image_id = ?
+  AND JSON_EXTRACT(context_snapshot, '$.auto_route') = true
+  AND attempt_count = ?
+  AND input_revision = ?
+  AND locked_by = ? AND lease_until > NOW()
+`
+
+type PinTranscriptionJobContextParams struct {
+	ContextID       sql.NullInt64   `json:"context_id"`
+	ContextSnapshot json.RawMessage `json:"context_snapshot"`
+	ID              uint64          `json:"id"`
+	WorkspaceID     uint64          `json:"workspace_id"`
+	ItemImageID     uint64          `json:"item_image_id"`
+	AttemptNumber   int32           `json:"attempt_number"`
+	InputRevision   uint64          `json:"input_revision"`
+	LeaseToken      sql.NullString  `json:"lease_token"`
+}
+
+func (q *Queries) PinTranscriptionJobContext(ctx context.Context, arg PinTranscriptionJobContextParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, pinTranscriptionJobContext,
+		arg.ContextID,
+		arg.ContextSnapshot,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ItemImageID,
+		arg.AttemptNumber,
+		arg.InputRevision,
+		arg.LeaseToken,
+	)
+}
+
 const setTranscriptionJobTotalSegmentsManual = `-- name: SetTranscriptionJobTotalSegmentsManual :execresult
 UPDATE transcription_jobs
 SET

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"path"
 	"strconv"
@@ -298,12 +299,34 @@ func (h *Handler) ProcessImageURL(ctx context.Context, req *scribev1.ProcessImag
 	pctx.SegmentOnly = true
 	callCtx := withStorageQuotaReservation(ctx, storageReservation)
 	callCtx = hocr.WithProviderCallMetadata(callCtx, h.currentWorkspaceID(ctx), "", nil, contextID)
-	releaseProcessing, err := h.acquireSegmentationProcessingSlot(ctx, h.currentWorkspaceID(ctx), resolvedCtx)
-	if err != nil {
-		failExternal(err)
-		return nil, err
-	}
 	result, err := func() (*ocrhandlers.ProcessResult, error) {
+		if req.GetContextId() == 0 {
+			response, fetchErr := safehttp.Get(callCtx, imageURL)
+			if fetchErr != nil {
+				return nil, fetchErr
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				return nil, fmt.Errorf("image download returned HTTP %d", response.StatusCode)
+			}
+			data, readErr := safehttp.ReadAllLimit(response.Body, maxRemoteImageBytes)
+			if readErr != nil {
+				return nil, readErr
+			}
+			width, height, dimensionsErr := ocrhandlers.UploadedImageDimensions(data)
+			if dimensionsErr != nil {
+				return nil, dimensionsErr
+			}
+			storedURL, storeErr := h.ocr.StoreUploadedImage(callCtx, "", data)
+			if storeErr != nil {
+				return nil, storeErr
+			}
+			return &ocrhandlers.ProcessResult{ImageURL: storedURL, StoredBytes: uint64(len(data)), HOCR: hocr.ConvertHOCRLinesToXML(nil, int(width), int(height)), Provider: "pending", Model: "pending"}, nil
+		}
+		releaseProcessing, acquireErr := h.acquireSegmentationProcessingSlot(ctx, h.currentWorkspaceID(ctx), resolvedCtx)
+		if acquireErr != nil {
+			return nil, acquireErr
+		}
 		defer releaseProcessing()
 		return h.ocr.ProcessImageURLWithContext(callCtx, imageURL, pctx)
 	}()
@@ -334,6 +357,7 @@ func (h *Handler) ProcessImageURL(ctx context.Context, req *scribev1.ProcessImag
 		IdempotencyKey: externalReq.key,
 		LeaseOwner:     externalReq.leaseOwner,
 	}
+	resolvedCtx.AutoRoute = req.GetContextId() == 0
 	committedIngest, err := h.commitSingleFileOCRIngest(ctx, singleFileOCRIngestRequest{
 		SourceType:           "url",
 		SessionID:            result.SessionID,
@@ -625,6 +649,18 @@ func (h *Handler) ReprocessItemImage(ctx context.Context, req *scribev1.Reproces
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "expected_revision is required")
 	}
 	requestedContextID := req.GetContextId()
+	var classificationMetadata map[string]any
+	metadataJSON := strings.TrimSpace(req.GetMetadataJson())
+	if metadataJSON != "" {
+		var metadataErr error
+		metadataJSON, metadataErr = normalizeItemMetadata(metadataJSON)
+		if metadataErr != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, metadataErr.Error()).WithCause(metadataErr)
+		}
+		if err := json.Unmarshal([]byte(metadataJSON), &classificationMetadata); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "invalid classification metadata").WithCause(err)
+		}
+	}
 	if h.transcriptionJobs == nil {
 		return nil, connect.Errorf(connect.CodeInternal, "reprocess request repository is not configured")
 	}
@@ -644,6 +680,12 @@ func (h *Handler) ReprocessItemImage(ctx context.Context, req *scribev1.Reproces
 		strconv.FormatUint(expectedRevision, 10),
 		strconv.FormatUint(requestedContextID, 10),
 	)
+	if req.GetSkipIfSameContext() {
+		requestHash = stableRequestHash(requestHash, "skip-if-same")
+	}
+	if metadataJSON != "" {
+		requestHash = stableRequestHash(requestHash, metadataJSON)
+	}
 	if basePage.Revision != expectedRevision {
 		prior, lookupErr := h.transcriptionJobs.GetExternalRequest(ctx, workspaceID, "image-reprocess", operationKey)
 		if lookupErr == nil {
@@ -661,6 +703,40 @@ func (h *Handler) ReprocessItemImage(ctx context.Context, req *scribev1.Reproces
 	canvasURI := strings.TrimSpace(img.CanvasURI)
 	if canvasURI == "" || canvasURI != strings.TrimSpace(basePage.CanvasURI) {
 		return nil, connect.Errorf(connect.CodeInternal, "item image canonical canvas invariant is invalid")
+	}
+	var classifiedContext *store.Context
+	if req.GetSkipIfSameContext() {
+		latest, listErr := h.transcriptionJobs.ListPage(ctx, workspaceID, itemImageID, 1, nil)
+		if listErr != nil {
+			return nil, connect.NewError(connect.CodeInternal, "load current transcription job").WithCause(listErr)
+		}
+		if len(latest.Jobs) > 0 {
+			current, getErr := h.transcriptionJobs.Get(ctx, latest.Jobs[0].ID)
+			if getErr != nil {
+				return nil, connect.NewError(connect.CodeInternal, "load current transcription job").WithCause(getErr)
+			}
+			eligible := current.Status == store.TranscriptionJobStatusCompleted || current.Status == store.TranscriptionJobStatusPending || current.Status == store.TranscriptionJobStatusRunning
+			if eligible && current.ContextID != nil {
+				same := requestedContextID > 0 && *current.ContextID == requestedContextID
+				if requestedContextID == 0 {
+					var snapshot store.Context
+					if json.Unmarshal(current.ContextSnapshot, &snapshot) == nil && snapshot.AutoRoute {
+						same = true
+					} else {
+						selected, evidence, classifyErr := h.classifyAndSelectPageContext(ctx, img, workspaceID, classificationMetadata)
+						if classifyErr != nil {
+							return nil, connect.NewError(connect.CodeUnavailable, "classify page for reprocessing failed").WithCause(classifyErr)
+						}
+						selected.Classification = &evidence
+						classifiedContext = &selected
+						same = selected.ID == *current.ContextID
+					}
+				}
+				if same {
+					return &scribev1.ReprocessItemImageResponse{ItemImageId: itemImageID, ContextId: *current.ContextID, TranscriptionJobId: current.ID, CanonicalRevision: basePage.Revision, Unchanged: true}, nil
+				}
+			}
+		}
 	}
 	resolvedCtx, err := h.resolveContext(ctx, requestedContextID, "")
 	if err != nil {
@@ -721,6 +797,19 @@ func (h *Handler) ReprocessItemImage(ctx context.Context, req *scribev1.Reproces
 		}
 	}()
 
+	if requestedContextID == 0 {
+		if classifiedContext != nil {
+			resolvedCtx = *classifiedContext
+		} else {
+			var evidence store.PageClassification
+			resolvedCtx, evidence, err = h.classifyAndSelectPageContext(ctx, img, workspaceID, classificationMetadata)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeUnavailable, "classify page for reprocessing failed").WithCause(err)
+			}
+			resolvedCtx.Classification = &evidence
+		}
+		contextID = &resolvedCtx.ID
+	}
 	pctx := processingContextFromStore(resolvedCtx)
 	pctx.SegmentOnly = true
 	callCtx := hocr.WithProviderCallMetadata(ctx, workspaceID, "", &img.ID, contextID)
@@ -756,6 +845,7 @@ func (h *Handler) ReprocessItemImage(ctx context.Context, req *scribev1.Reproces
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("decode canonical annotation page: %w", err).Error()).WithCause(err)
 	}
 	pageDocument["items"] = annotationItems
+	recordPageClassification(pageDocument, resolvedCtx.Classification, "")
 	draftPage, err := json.Marshal(pageDocument)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("encode reprocessed annotation page: %w", err).Error()).WithCause(err)

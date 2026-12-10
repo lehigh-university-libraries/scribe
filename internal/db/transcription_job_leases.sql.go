@@ -37,7 +37,8 @@ SELECT
   created_at,
   updated_at
 FROM transcription_jobs
-WHERE id = ?
+WHERE transcription_jobs.id = ?
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND (
     (
       status = 'pending'
@@ -110,7 +111,8 @@ SELECT
   created_at,
   updated_at
 FROM transcription_jobs
-WHERE (
+WHERE (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
+  AND ((
     status = 'pending'
     AND (retry_after IS NULL OR retry_after <= NOW())
     AND attempt_count < max_attempts
@@ -118,7 +120,7 @@ WHERE (
     status = 'running'
     AND lease_until IS NOT NULL
     AND lease_until < NOW()
-  )
+  ))
 ORDER BY created_at ASC
 LIMIT 1
 FOR UPDATE SKIP LOCKED
@@ -182,6 +184,7 @@ SELECT
   updated_at
 FROM transcription_jobs
 WHERE created_at < ?
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND (
     (
       status = 'pending'
@@ -310,7 +313,8 @@ UPDATE transcription_jobs
 SET
   lease_until = ?,
   updated_at = NOW()
-WHERE id = ?
+WHERE transcription_jobs.id = ?
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND attempt_count = ?
   AND input_revision = ?
   AND COALESCE(locked_by, '') = ?
@@ -408,9 +412,48 @@ func (q *Queries) GetClaimableTranscriptionQueueSnapshot(ctx context.Context) (G
 	return i, err
 }
 
+const getTranscriptionPaused = `-- name: GetTranscriptionPaused :one
+SELECT paused FROM transcription_control WHERE id = 1
+`
+
+func (q *Queries) GetTranscriptionPaused(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getTranscriptionPaused)
+	var paused bool
+	err := row.Scan(&paused)
+	return paused, err
+}
+
+const listActiveTranscriptionJobsForStop = `-- name: ListActiveTranscriptionJobsForStop :many
+SELECT id FROM transcription_jobs WHERE status IN ('pending', 'running') ORDER BY id LIMIT 100
+`
+
+func (q *Queries) ListActiveTranscriptionJobsForStop(ctx context.Context) ([]uint64, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveTranscriptionJobsForStop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uint64{}
+	for rows.Next() {
+		var id uint64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecoverableTranscriptionJobIDs = `-- name: ListRecoverableTranscriptionJobIDs :many
 SELECT id FROM transcription_jobs
 WHERE created_at < ?
+  AND (SELECT paused FROM transcription_control WHERE id = 1) = FALSE
   AND ((status = 'pending' AND (retry_after IS NULL OR retry_after <= NOW()) AND attempt_count < max_attempts)
     OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < NOW()))
 ORDER BY created_at ASC
@@ -562,4 +605,13 @@ func (q *Queries) RetryOrFailTranscriptionJobManual(ctx context.Context, arg Ret
 		arg.InputRevision,
 		arg.LeaseToken,
 	)
+}
+
+const setTranscriptionPaused = `-- name: SetTranscriptionPaused :exec
+UPDATE transcription_control SET paused = ? WHERE id = 1
+`
+
+func (q *Queries) SetTranscriptionPaused(ctx context.Context, paused bool) error {
+	_, err := q.db.ExecContext(ctx, setTranscriptionPaused, paused)
+	return err
 }

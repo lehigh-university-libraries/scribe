@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/google/uuid"
 	"github.com/lehigh-university-libraries/htr/pkg/providers"
+	"github.com/lehigh-university-libraries/scribe/internal/auth"
 	ocrhandlers "github.com/lehigh-university-libraries/scribe/internal/handlers"
 	"github.com/lehigh-university-libraries/scribe/internal/hocr"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
@@ -48,6 +50,8 @@ type uploadBatchAcceptanceOCR struct {
 	failOnceError     error
 	failedOnce        bool
 	block             *uploadBatchAcceptanceBlock
+	allowDirectUpload bool
+	stageUpload       func(context.Context, string, uint64) error
 }
 
 const uploadBatchAcceptanceHOCR = `<?xml version="1.0" encoding="UTF-8"?>
@@ -124,8 +128,21 @@ func (f *uploadBatchAcceptanceOCR) ProcessImageUploadWithContext(ctx context.Con
 	}, nil
 }
 
-func (*uploadBatchAcceptanceOCR) StoreUploadedImage(context.Context, string, []byte) (string, error) {
-	return "", fmt.Errorf("unexpected direct upload persistence call")
+func (f *uploadBatchAcceptanceOCR) StoreUploadedImage(ctx context.Context, _ string, data []byte) (string, error) {
+	if !f.allowDirectUpload {
+		return "", fmt.Errorf("unexpected direct upload persistence call")
+	}
+	digest := sha256.Sum256(data)
+	name := fmt.Sprintf("%x-%s.png", digest[:], uuid.NewString())
+	if f.stageUpload != nil {
+		if err := f.stageUpload(ctx, "/static/uploads/"+name, uint64(len(data))); err != nil {
+			return "", err
+		}
+	}
+	f.mu.Lock()
+	f.successfulUploads = append(f.successfulUploads, name)
+	f.mu.Unlock()
+	return "/static/uploads/" + name, nil
 }
 
 func (*uploadBatchAcceptanceOCR) TranscribeImageFileWithContext(context.Context, string, string, string) (string, error) {
@@ -613,5 +630,91 @@ func assertUploadBatchStoredContext(t *testing.T, got, want store.Context) {
 	}
 	if got.Temperature == nil || want.Temperature == nil || *got.Temperature != *want.Temperature {
 		t.Fatalf("stored context temperature = %v, want %v", got.Temperature, want.Temperature)
+	}
+}
+
+func TestAutomaticUploadDefersSegmentationUntilClassification(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	workspaceID, userID := createServerTestWorkspace(t, database)
+	contexts := store.NewContextStore(database)
+	_, err := contexts.Create(ctx, store.Context{UserID: &userID, WorkspaceID: &workspaceID, Name: "automatic-default-" + uuid.NewString(), IsDefault: true, SegmentationModel: "kraken", TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &uploadBatchAcceptanceOCR{allowDirectUpload: true}
+	items := store.NewItemStore(database)
+	jobs := store.NewTranscriptionJobStore(database)
+	h := NewHandler(store.NewOCRRunStore(database), items, contexts, store.NewAnnotationStore(database), jobs, nil, nil, nil)
+	h.ocr = fake
+	server := newTenantScopedServer(t, h, map[string]testTenantIdentity{"workspace": {workspaceID: workspaceID, userID: userID}})
+	client := scribev1connect.NewItemServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, server.URL, connecthttp.WithReadMaxBytes(0))))
+	data := uploadBatchAcceptancePNG(t, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	batchID := "automatic-" + uuid.NewString()
+	_, err = client.StartUploadBatch(tenantConnectContext(ctx, "workspace"), &scribev1.StartUploadBatchRequest{BatchId: batchID, Name: "Automatic", Files: []*scribev1.UploadBatchFileInput{uploadBatchAcceptanceInput("page.png", data)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.UploadItemImage(tenantConnectContext(ctx, "workspace"), &scribev1.UploadItemImageRequest{BatchId: batchID, Sequence: 1, ImageData: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobs.Get(ctx, response.GetTranscriptionJobId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot store.Context
+	if err := json.Unmarshal(job.ContextSnapshot, &snapshot); err != nil || !snapshot.AutoRoute {
+		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
+	}
+	if len(fake.recordedCalls()) != 0 {
+		t.Fatal("segmentation ran before classification")
+	}
+	page, err := h.annotations.LoadPage(ctx, workspaceID, response.GetImage().GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal([]byte(page.Payload), &document); err != nil {
+		t.Fatal(err)
+	}
+	if len(document["items"].([]any)) != 0 {
+		t.Fatalf("expected an empty page, got %s", page.Payload)
+	}
+}
+
+func TestAutomaticURLImportDefersSegmentation(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	workspaceID, userID := createServerTestWorkspace(t, database)
+	contexts := store.NewContextStore(database)
+	_, err := contexts.Create(ctx, store.Context{UserID: &userID, WorkspaceID: &workspaceID, Name: "automatic-url-default-" + uuid.NewString(), IsDefault: true, SegmentationModel: "kraken", TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := uploadBatchAcceptancePNG(t, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
+	defer source.Close()
+	fake := &uploadBatchAcceptanceOCR{allowDirectUpload: true}
+	jobs := store.NewTranscriptionJobStore(database)
+	h := NewHandler(store.NewOCRRunStore(database), store.NewItemStore(database), contexts, store.NewAnnotationStore(database), jobs, nil, nil, nil)
+	h.ocr = fake
+	fake.stageUpload = h.stageImmutableUpload
+	h.auth = new(auth.Manager)
+	requestCtx := auth.WithPrincipal(ctx, auth.Principal{UserID: userID, WorkspaceID: workspaceID, WorkspaceRole: "admin", Authenticated: true, AuthType: "test"})
+	response, err := h.ProcessImageURL(requestCtx, &scribev1.ProcessImageURLRequest{ImageUrl: source.URL, IdempotencyKey: "automatic-url-" + uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobs.Get(ctx, response.GetTranscriptionJobId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot store.Context
+	if err := json.Unmarshal(job.ContextSnapshot, &snapshot); err != nil || !snapshot.AutoRoute {
+		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
+	}
+	if len(fake.recordedCalls()) != 0 {
+		t.Fatal("segmentation ran before classification")
 	}
 }

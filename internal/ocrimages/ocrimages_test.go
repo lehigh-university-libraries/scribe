@@ -16,7 +16,7 @@ func TestMatrixBuildsSegmentationAndGLMOCR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries[0].Key != "segmentor" || entries[1].Key != "ollama/glm-ocr:bf16" {
+	if len(entries) != 3 || entries[0].Key != "segmentor" || entries[1].Key != "ollama/glm-ocr:bf16" || entries[2].Key != "lighton" {
 		t.Fatalf("image matrix = %+v", entries)
 	}
 	if entries[0].ServiceName != "scribe-segmentor" || entries[1].ServiceName != "ollama-glm-ocr-bf16" {
@@ -27,6 +27,7 @@ func TestMatrixBuildsSegmentationAndGLMOCR(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*Config){
 		"mutable base":    func(c *Config) { c.Ollama.BaseImage = "ollama:latest" },
+		"mutable lighton": func(c *Config) { c.Lighton.Revision = "main" },
 		"unknown default": func(c *Config) { c.Kraken.DefaultSegmentationModel = "absent" },
 		"unsafe file": func(c *Config) {
 			m := c.Kraken.SegmentationModels["kraken"]

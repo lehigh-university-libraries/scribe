@@ -37,6 +37,28 @@ deliberately finite: workspace rule admission, rule conditions, and flat scalar
 metadata all have explicit ceilings so adding contexts cannot turn a processing
 request into an unbounded database scan or string-matching workload.
 
+## Page classification and automatic context selection
+
+When a request omits a context, Scribe asks Gemini Flash-Lite to classify each
+page's material, layout, and language. It combines that result with available
+catalog metadata and evaluates workspace selection rules. Catalog language
+takes precedence over the model's language guess. An explicitly supplied
+context bypasses classification.
+
+If no workspace rule matches, handwriting in Latin selects the built-in
+LightOnOCR manuscript context; other handwriting selects Gemini Pro. Other
+pages use the workspace default, which should be configured for GLM-OCR. The
+workspace must have a Gemini credential and the selected providers configured.
+The choice and classifier output are pinned before segmentation and reused on
+retry. The canonical IIIF AnnotationPage records the classifier model, prompt,
+output, and any instructions passed to transcription; hOCR exports include
+that evidence using TPME element names. LightOnOCR accepts image-only requests,
+so its recorded transcription instructions are empty.
+
+Classification is a model prediction, not a catalog assertion. The local
+[evaluation notes](page-classification-ideas.md) describe the research and
+remaining validation work; the included example labels are provisional.
+
 When adding a context field:
 
 1. define its semantics and default in the protobuf contract;
@@ -63,6 +85,10 @@ annotations. Chandra and LightOn transcribe each line crop separately; LightOn
 uses image-only transcription with deterministic decoding. Native Kraken retains
 its full-page OCR path.
 
+LightOn figure elements and their generated descriptions are removed from each
+response before transcription. An unfinished opening figure element is dropped
+through the end of that response. Untagged text is retained.
+
 The shared task asks for visible text without modernizing character forms,
 correcting spelling, adding unwritten diacritics, or completing familiar text
 from memory. Partly illegible text uses `[?]`. An entirely unreadable line is
@@ -85,5 +111,5 @@ prompt, output, thinking and retries. Compare billed usage and correction accura
 on the same checked pages before claiming a measured saving. The model's internal
 image resizing can still reduce tiny-text accuracy on dense pages.
 
-LightOnOCR is hosted on the on-premises Kubernetes cluster; its endpoint and
-cutover procedure are documented in [deployment](../operations/deployment.md#on-premises-lightonocr).
+LightOnOCR is configured for Cloud Run; its endpoint and cutover procedure are
+documented in [deployment](../operations/deployment.md#cloud-run-lightonocr).

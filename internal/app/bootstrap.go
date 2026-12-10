@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/lehigh-university-libraries/scribe/internal/auth"
 	"github.com/lehigh-university-libraries/scribe/internal/config"
 	"github.com/lehigh-university-libraries/scribe/internal/database"
@@ -59,38 +60,38 @@ type Dependencies struct {
 func NewDependencies(ctx context.Context, opts BootstrapOptions) (*Dependencies, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, fmt.Errorf("load config: %w", err)
+		return nil, startupFailure("load config", err)
 	}
 	if err := preflightServiceIdentity(ctx, cfg); err != nil {
-		return nil, fmt.Errorf("preflight service identity: %w", err)
+		return nil, startupFailure("preflight service identity", err)
 	}
 	secrets, err := loadSecretsWithRetry(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("load secrets: %w", err)
+		return nil, startupFailure("load secrets", err)
 	}
 	cfg.DatabaseDSN = cfg.Database.BuildDSN(secrets.DatabasePassword)
 	config.Init(config.Runtime{Config: cfg, Secrets: secrets})
 
 	dbPool, err := database.NewPool(cfg.DatabaseDSN, database.DefaultConfig())
 	if err != nil {
-		return nil, fmt.Errorf("connect database: %w", err)
+		return nil, startupFailure("connect database", err)
 	}
 
 	if opts.RunMigrations {
 		if err := database.Migrate(dbPool); err != nil {
 			_ = dbPool.Close()
-			return nil, fmt.Errorf("run migrations: %w", err)
+			return nil, startupFailure("run migrations", err)
 		}
 	}
 	jobAdmission, err := store.NewTranscriptionJobAdmissionPolicy(cfg.Transcription.MaxActiveJobsPerWorkspace)
 	if err != nil {
 		_ = dbPool.Close()
-		return nil, fmt.Errorf("configure transcription job admission: %w", err)
+		return nil, startupFailure("configure transcription job admission", err)
 	}
 	secretClient, err := config.NewSecretClient(ctx, cfg)
 	if err != nil {
 		_ = dbPool.Close()
-		return nil, err
+		return nil, startupFailure("configure secret client", err)
 	}
 
 	deps := &Dependencies{
@@ -114,7 +115,7 @@ func NewDependencies(ctx context.Context, opts BootstrapOptions) (*Dependencies,
 		q, err := jobqueue.NewPubSubTranscriptionQueue(ctx, cfg.Transcription.Queue, cfg.Transcription.JobWorkers)
 		if err != nil {
 			_ = dbPool.Close()
-			return nil, fmt.Errorf("configure transcription queue: %w", err)
+			return nil, startupFailure("configure transcription queue", err)
 		}
 		deps.TranscriptionQueue = q
 	}
@@ -122,14 +123,14 @@ func NewDependencies(ctx context.Context, opts BootstrapOptions) (*Dependencies,
 	authManager, err := auth.NewManager(cfg, secrets, deps.IdentityStore, deps.APIKeyStore, deps.ProviderSecretStore, deps.ItemStore, deps.ContextStore, deps.TranscriptionJobStore, deps.VaultClient)
 	if err != nil {
 		_ = deps.Close()
-		return nil, fmt.Errorf("configure auth: %w", err)
+		return nil, startupFailure("configure auth", err)
 	}
 	deps.AuthManager = authManager
 
 	if opts.SeedSystemContexts {
 		if err := EnsureSystemContexts(ctx, cfg, deps.ContextStore); err != nil {
 			_ = deps.Close()
-			return nil, fmt.Errorf("seed system contexts: %w", err)
+			return nil, startupFailure("seed system contexts", err)
 		}
 	}
 
@@ -150,6 +151,21 @@ func NewDependencies(ctx context.Context, opts BootstrapOptions) (*Dependencies,
 	}
 
 	return deps, nil
+}
+
+// startupFailure reports only fixed stage names and numeric database codes.
+// Underlying errors can contain credentials, SQL values, or service URLs.
+func startupFailure(stage string, err error) error {
+	attrs := []any{"stage", stage, "error_type", safelog.ErrorType(err), "category", safelog.ErrorCategory(err)}
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) {
+		attrs = append(attrs, "mysql_error_code", mysqlErr.Number)
+	}
+	if stage == "load config" {
+		attrs = append(attrs, "config_check", config.Diagnostic(err))
+	}
+	slog.Error("startup initialization failed", attrs...)
+	return fmt.Errorf("%s: %w", stage, err)
 }
 
 func loadSecretsWithRetry(ctx context.Context, cfg config.Config) (config.Secrets, error) {

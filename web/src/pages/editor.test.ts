@@ -3227,6 +3227,56 @@ describe("renderEditor reprocessing contexts and edit metrics", () => {
     expect(select.value).toBe("0");
   });
 
+  it("reprocesses every page using its own committed revision", async () => {
+    mocks.getEditorManifest.mockResolvedValue({
+      item: { id: "test-item", images: [
+        { id: 7n, canvasUri: "https://example.test/canvas/1" },
+        { id: 8n, canvasUri: "https://example.test/canvas/2" },
+      ] },
+      manifestJSON: JSON.stringify({ id: "https://example.test/manifest", type: "Manifest", items: [] }),
+      selectedCanvasId: "https://example.test/canvas/1",
+    });
+    mocks.getAnnotationPage.mockImplementation(async (id: string) => ({ revision: id === "7" ? "19" : "25" }));
+    mocks.reprocessItemImage.mockImplementation(async (id: string) => ({ itemImageId: BigInt(id), transcriptionJobId: 92n }));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    await renderEditor(app);
+    const select = document.getElementById("reprocess-context") as HTMLSelectElement;
+    await vi.waitFor(() => expect(select.disabled).toBe(false));
+    select.value = "34";
+    select.dispatchEvent(new Event("change"));
+    document.getElementById("reprocess-all-nav")?.click();
+    await vi.waitFor(() => expect(mocks.reprocessItemImage).toHaveBeenCalledTimes(2));
+    expect(mocks.reprocessItemImage).toHaveBeenNthCalledWith(1, "7", "34", "19");
+    expect(mocks.reprocessItemImage).toHaveBeenNthCalledWith(2, "8", "34", "25");
+    vi.unstubAllGlobals();
+  });
+
+  it("reports partial progress and stops when a page cannot be reprocessed", async () => {
+    mocks.getEditorManifest.mockResolvedValue({
+      item: { id: "test-item", images: [
+        { id: 7n, canvasUri: "https://example.test/canvas/1" },
+        { id: 8n, canvasUri: "https://example.test/canvas/2" },
+      ] },
+      manifestJSON: JSON.stringify({ id: "https://example.test/manifest", type: "Manifest", items: [] }),
+      selectedCanvasId: "https://example.test/canvas/1",
+    });
+    mocks.reprocessItemImage.mockResolvedValueOnce({ itemImageId: 7n, transcriptionJobId: 92n });
+    mocks.reprocessItemImage.mockRejectedValueOnce(new Error("Revision changed"));
+    mocks.getOCRRun.mockImplementation(async (id: string) => ({
+      contextId: 33n, itemImageId: BigInt(id), model: "test", imageUrl: "https://example.test/page.jpg",
+    }));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    await renderEditor(app);
+    document.getElementById("reprocess-all-nav")?.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Reprocessed 1 of 2 pages. Revision changed"));
+    expect(mocks.reprocessItemImage).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
   it("does not let a late context catalog replace the active image's choices", async () => {
     mocks.getEditorManifest.mockResolvedValue({
       item: { id: "test-item", images: [

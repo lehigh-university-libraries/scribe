@@ -66,6 +66,7 @@ type Handler struct {
 	exportLimiter               *bodyConcurrencyLimiter
 	pdfExportURL                string
 	imageRegionFetcher          func(context.Context, string, int, int, int, int) (string, func(), error)
+	pageClassifier              pageClassifier
 	deleteUploadBlob            func(context.Context, string) error
 	deleteTripletImageGraphFn   func(context.Context, uint64) error
 	reconcileTripletItemGraphFn func(context.Context, string) error
@@ -1219,6 +1220,14 @@ func renderCanonicalExportPage(page canonicalExportPage, format string) (string,
 			provider, model = page.OCRRun.Provider, page.OCRRun.Model
 		}
 		content = hocr.AddProvenance(content, provider, model)
+		var canonical map[string]any
+		if json.Unmarshal([]byte(page.Page.Payload), &canonical) == nil {
+			if evidence, ok := canonical["scribeClassification"]; ok {
+				if encoded, encodeErr := json.Marshal(evidence); encodeErr == nil {
+					content = hocr.AddClassificationProvenance(content, string(encoded))
+				}
+			}
+		}
 		if len(content) > maxExportedPageBytes {
 			return "", "", "", fmt.Errorf("%w: page maximum is %d bytes", errItemExportOutputLimit, maxExportedPageBytes)
 		}

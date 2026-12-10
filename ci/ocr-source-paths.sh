@@ -13,6 +13,7 @@ paths=(
   .dockerignore
   .github/workflows/build-ocr.yaml
   Dockerfile.segmentor
+  Dockerfile.lighton
   cmd/ocr-matrix
   internal/ocrimages
   ci/ocr-source-paths.sh

@@ -45,6 +45,7 @@ llm:
     audience: "${CHANDRA_AUDIENCE:-}"
   lighton:
     url: "${LIGHTON_URL:-}"
+    audience: "${LIGHTON_AUDIENCE:-}"
   # Enable a server-owned compatible endpoint by registering its model keys.
   openai_compatible:
     url: "${OPENAI_COMPATIBLE_URL:-}"

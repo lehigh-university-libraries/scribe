@@ -903,6 +903,11 @@ type StorageQuotaUsage struct {
 	UpdatedAt               time.Time `json:"updated_at"`
 }
 
+type TranscriptionControl struct {
+	ID     int8 `json:"id"`
+	Paused bool `json:"paused"`
+}
+
 type TranscriptionJob struct {
 	ID                       uint64                  `json:"id"`
 	WorkspaceID              uint64                  `json:"workspace_id"`

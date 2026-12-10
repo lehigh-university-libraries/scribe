@@ -28,6 +28,14 @@ import (
 // Ensure Handler implements the TranscriptionService interface.
 var _ scribev1connect.TranscriptionServiceHandler = (*Handler)(nil)
 
+func (h *Handler) SetTranscriptionPaused(ctx context.Context, req *scribev1.SetTranscriptionPausedRequest) (*scribev1.SetTranscriptionPausedResponse, error) {
+	count, err := h.transcriptionJobs.SetProcessingPaused(ctx, req.GetPaused())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, "update transcription processing state").WithCause(err)
+	}
+	return &scribev1.SetTranscriptionPausedResponse{Paused: req.GetPaused(), CanceledJobs: count}, nil
+}
+
 // --- ConnectRPC handlers ---
 
 func (h *Handler) CreateTranscriptionJob(
@@ -169,11 +177,16 @@ func (h *Handler) ListTranscriptionJobs(
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "read transcribed page count")
 		}
+		paused, err := h.transcriptionJobs.ProcessingPaused(ctx)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "read transcription processing state")
+		}
 		response.Queue = &scribev1.TranscriptionQueueSummary{
 			ItemsWithWaitingPages: queue.ItemsWithWaitingPages,
 			WaitingPages:          queue.WaitingPages,
 			ProcessingPages:       queue.ProcessingPages,
 			TranscribedPages:      transcribedPages,
+			ProcessingPaused:      paused,
 		}
 	}
 	return response, nil
@@ -364,6 +377,7 @@ func (h *Handler) createTranscriptionJob(ctx context.Context, itemImageID uint64
 		processingContext, err = h.contexts.GetForWorkspace(ctx, *contextID, item.WorkspaceID)
 	} else {
 		processingContext, _, err = h.contexts.ResolveForWorkspace(ctx, item.WorkspaceID, nil)
+		processingContext.AutoRoute = true
 	}
 	if err != nil {
 		return 0, fmt.Errorf("resolve transcription context: %w", err)
@@ -645,7 +659,7 @@ func (h *Handler) startTranscriptionJobLeaseHeartbeat(
 	parent context.Context,
 	fence store.TranscriptionAttemptFence,
 ) (context.Context, func()) {
-	ticker := time.NewTicker(2 * time.Minute)
+	ticker := time.NewTicker(5 * time.Second)
 	leaseCtx, stop := newTranscriptionJobLeaseHeartbeat(parent, ticker.C, func(renewCtx context.Context) error {
 		return h.transcriptionJobs.ExtendLease(renewCtx, fence, 10*time.Minute)
 	})
@@ -812,6 +826,18 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			job.InputRevision,
 			page.Revision,
 		))
+	}
+	if pctx.AutoRoute {
+		pctx, err = h.automaticPageContext(ctx, job, fence, img, workspaceID)
+		if err != nil {
+			return err
+		}
+		job.ContextID = &pctx.ID
+	}
+	if pctx.Classification != nil {
+		if descriptor, ok := providerregistry.New(config.Get().Config).Provider(pctx.TranscriptionProvider); ok && descriptor.Capabilities.SystemPrompt {
+			pctx.SystemPrompt = strings.TrimSpace(pctx.SystemPrompt + "\n\n" + classificationInstruction(pctx.Classification))
+		}
 	}
 	checkpoint, err := h.transcriptionJobs.Checkpoint(ctx, fence)
 	if err != nil {
@@ -1140,6 +1166,13 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		pageItems = reconcileTranscribedLineWords(pageItems, successfulLineIDs)
 	}
 	pageDocument["items"] = pageItems
+	transcriptionInstructions := ""
+	if pctx.Classification != nil {
+		if descriptor, ok := registry.Provider(pctx.TranscriptionProvider); ok && descriptor.Capabilities.SystemPrompt {
+			transcriptionInstructions = pctx.SystemPrompt
+		}
+	}
+	recordPageClassification(pageDocument, pctx.Classification, transcriptionInstructions)
 	pageJSON, err := json.Marshal(pageDocument)
 	if err != nil {
 		return fmt.Errorf("encode enriched annotation page: %w", err)

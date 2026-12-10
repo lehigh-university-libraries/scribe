@@ -677,3 +677,22 @@ func TestEditorDraftNamespacesSeparateReviewSessionsFromIssuer(t *testing.T) {
 		scopes[scope] = true
 	}
 }
+
+func TestEmergencyStopRequiresSystemAdminSession(t *testing.T) {
+	manager := &Manager{}
+	procedure := "/scribe.v1.TranscriptionService/SetTranscriptionPaused"
+	request := &scribev1.SetTranscriptionPausedRequest{Paused: true}
+	for _, tc := range []struct {
+		principal Principal
+		allowed   bool
+	}{
+		{Principal{Authenticated: true, AuthType: "session", WorkspaceRole: "admin"}, false},
+		{Principal{Authenticated: true, AuthType: "api_key", IsAdmin: true}, false},
+		{Principal{Authenticated: true, AuthType: "session", IsAdmin: true}, true},
+	} {
+		err := manager.authorizeConnectRequest(context.Background(), tc.principal, procedure, request)
+		if (err == nil) != tc.allowed {
+			t.Fatalf("principal=%+v allowed=%v err=%v", tc.principal, tc.allowed, err)
+		}
+	}
+}

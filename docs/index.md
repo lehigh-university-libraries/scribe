@@ -4,6 +4,28 @@ Scribe ingests handwritten documents, couples segmentation and transcription
 models through reusable contexts, and stores correctable OCR as IIIF
 Presentation 3 AnnotationPages with the IIIF Text Granularity Extension.
 
+## Processing a page
+
+When a context is omitted, Scribe classifies each page and chooses a context.
+An explicitly supplied context takes precedence.
+
+```mermaid
+flowchart TD
+    A[Page image and catalog metadata] --> B{Context supplied?}
+    B -- Yes --> C[Use the selected context]
+    B -- No --> D[Classify material, layout, and language]
+    D --> E[Select a context using classification and catalog metadata]
+    C --> F[Segment and transcribe the page]
+    E --> F
+    D -->|Classification guides supported transcription prompts| F
+    F --> G[IIIF AnnotationPage with transcription and provenance]
+    G --> H[Review and correct in the editor]
+    H --> I[Export hOCR or other formats]
+```
+
+See the [classification proposal](concepts/page-classification-ideas.md) for
+routing and provenance details.
+
 Use this documentation according to the task in front of you:
 
 - [Run Scribe locally](getting-started/index.md).

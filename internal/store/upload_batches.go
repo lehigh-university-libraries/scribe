@@ -184,6 +184,13 @@ func (s *ItemStore) StartUploadBatch(ctx context.Context, params StartUploadBatc
 	if err != nil {
 		return UploadBatch{}, fmt.Errorf("start upload batch: lock context: %w", err)
 	}
+	if params.Context.AutoRoute {
+		lockedContext.AutoRoute = true
+		contextSnapshot, err = json.Marshal(lockedContext)
+		if err != nil {
+			return UploadBatch{}, err
+		}
+	}
 	if err := queries.CreateItem(ctx, db.CreateItemParams{
 		ID:                   params.ItemID,
 		UserID:               params.UserID,

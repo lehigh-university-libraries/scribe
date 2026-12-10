@@ -54,6 +54,19 @@ type Context struct {
 	SystemPrompt          string    `json:"system_prompt,omitempty"`
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
+	// AutoRoute is set only in a job snapshot when no context was requested.
+	AutoRoute bool `json:"auto_route,omitempty"`
+	// Classification records the decision pinned before transcription.
+	Classification *PageClassification `json:"classification,omitempty"`
+}
+
+// PageClassification is the evidence used to choose a page's context.
+type PageClassification struct {
+	Material string `json:"material"`
+	Layout   string `json:"layout"`
+	Language string `json:"language"`
+	Model    string `json:"model"`
+	Prompt   string `json:"prompt"`
 }
 
 // DocumentProfile resolves an omitted internal value without changing queued snapshots.
@@ -110,6 +123,16 @@ type SelectionRulePage struct {
 type ContextStore struct {
 	q    *db.Queries
 	pool *sql.DB
+}
+
+// SystemContextByName returns a built-in context without exposing another
+// workspace's private context.
+func (s *ContextStore) SystemContextByName(ctx context.Context, name string) (Context, error) {
+	row, err := s.q.GetSystemContextByNameManual(ctx, name)
+	if err != nil {
+		return Context{}, err
+	}
+	return rowToContext(row), nil
 }
 
 func NewContextStore(pool *sql.DB) *ContextStore {

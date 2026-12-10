@@ -8,7 +8,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts } from 
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItemExportSnapshot, importManifest, listItems, listItemProviderCallAudits, prepareItemExport, UploadBatchCancellationError, uploadItemImages, type UploadBatchProgress } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
-import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage } from "../api/transcription";
+import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage, setTranscriptionPaused } from "../api/transcription";
 import { addWorkspaceMember, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspaceMember } from "../api/workspaces";
 import { AnnotationExportFormat } from "../proto/scribe/v1/annotation_pb";
 import { UploadBatchFileStatus } from "../proto/scribe/v1/item_pb";
@@ -61,7 +61,7 @@ vi.mock("../api/processing", () => ({
   reprocessItemImage: vi.fn(),
 }));
 
-vi.mock("../api/transcription", () => ({ getTranscriptionQueue: vi.fn(), listTranscriptionJobPage: vi.fn(), createTranscriptionJob: vi.fn() }));
+vi.mock("../api/transcription", () => ({ getTranscriptionQueue: vi.fn(), listTranscriptionJobPage: vi.fn(), createTranscriptionJob: vi.fn(), setTranscriptionPaused: vi.fn() }));
 
 vi.mock("../api/workspaces", () => ({
   addWorkspaceMember: vi.fn(),
@@ -136,6 +136,7 @@ async function setupShell(
   catalog?: TestModelCatalog,
   itemPage: TestItemPage = { items: [], nextPageToken: "" },
   queue?: Promise<Awaited<ReturnType<typeof getTranscriptionQueue>>>,
+  systemAdmin = false,
 ): Promise<HTMLElement> {
   document.body.innerHTML = `<main id="app"></main>`;
   window.history.replaceState(null, "", `/${view}`);
@@ -146,7 +147,7 @@ async function setupShell(
     authType: "session",
     loginUrl: "/auth/login",
     logoutUrl: "/logout",
-    user: { id: 12n, email: "user@example.test", name: "User", pictureUrl: "", isAdmin: false, defaultWorkspaceId: 7n },
+    user: { id: 12n, email: "user@example.test", name: "User", pictureUrl: "", isAdmin: systemAdmin, defaultWorkspaceId: 7n },
     workspace: authWorkspace,
   } as never);
   vi.mocked(listWorkspaces).mockResolvedValue([{ workspace, role: "admin" }] as never);
@@ -192,6 +193,15 @@ describe("annotation upload actions", () => {
     expect(queue?.textContent).toMatch(/2\s*Items with waiting pages/);
     expect(queue?.textContent).toMatch(/7\s*Pages waiting for a worker/);
     expect(queue?.textContent).toMatch(/1\s*Pages processing/);
+  });
+
+  it("lets a system administrator stop transcription", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: vi.fn(() => true) });
+    vi.mocked(setTranscriptionPaused).mockResolvedValue();
+    await setupShell("library", vi.fn(), undefined, { items: [], nextPageToken: "" }, undefined, true);
+    await waitFor(() => expect(document.getElementById("processing-control")).not.toBeNull());
+    document.getElementById("processing-control")?.click();
+    await waitFor(() => expect(setTranscriptionPaused).toHaveBeenCalledWith(true));
   });
 
   it("filters failed jobs and retries with the active-job guard", async () => {

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -312,5 +313,57 @@ func assertAttemptHistory(t *testing.T, attempts []store.TranscriptionJobAttempt
 		if attempts[index].AttemptNumber != uint32(index+1) || attempts[index].Outcome != outcome {
 			t.Fatalf("attempt[%d] = %+v, want number %d outcome %q", index, attempts[index], index+1, outcome)
 		}
+	}
+}
+
+func TestAutomaticContextPinIsFencedAndSurvivesRetry(t *testing.T) {
+	databasePool := annotationTestDB(t)
+	ctx := context.Background()
+	suffix := uuid.NewString()
+	canvas := "https://source.example/canvas/auto-" + suffix
+	workspaceID, imageID := createAnnotationTestResource(t, databasePool, "auto-"+suffix, canvas)
+	original := createAnnotationTestContext(t, databasePool, "auto-original-"+suffix)
+	selected := createAnnotationTestContext(t, databasePool, "auto-selected-"+suffix)
+	if _, err := store.NewAnnotationStore(databasePool).SavePage(ctx, canonicalTestPage(t, workspaceID, imageID, canvas, "original"), 0); err != nil {
+		t.Fatal(err)
+	}
+	original.AutoRoute = true
+	jobs := store.NewTranscriptionJobStore(databasePool)
+	id, err := jobs.Create(ctx, imageID, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobs.ClaimPendingByID(ctx, id)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v", err)
+	}
+	fence, err := job.Fence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := store.PageClassification{Material: "manuscript", Layout: "simple", Language: "lat", Model: "model", Prompt: "prompt"}
+	if _, err := jobs.PinAutomaticContext(ctx, fence, workspaceID, imageID+1, selected.ID, evidence); err == nil {
+		t.Fatal("pin accepted a different image")
+	}
+	pinned, err := jobs.PinAutomaticContext(ctx, fence, workspaceID, imageID, selected.ID, evidence)
+	if err != nil || pinned.ID != selected.ID || pinned.AutoRoute || pinned.Classification == nil {
+		t.Fatalf("pin=%+v err=%v", pinned, err)
+	}
+	if _, err := jobs.PinAutomaticContext(ctx, fence, workspaceID, imageID, original.ID, evidence); !errors.Is(err, store.ErrTranscriptionJobFence) {
+		t.Fatalf("second pin: %v", err)
+	}
+	stored, err := jobs.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot store.Context
+	if err := json.Unmarshal(stored.ContextSnapshot, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.ID != selected.ID || snapshot.Classification == nil || snapshot.Classification.Language != "lat" {
+		t.Fatalf("snapshot=%+v", snapshot)
+	}
+	if len(stored.Attempts) != 1 || string(stored.Attempts[0].ContextSnapshot) != string(stored.ContextSnapshot) {
+		t.Fatalf("attempts=%+v", stored.Attempts)
 	}
 }

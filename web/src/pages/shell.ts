@@ -5,7 +5,7 @@ import { createContext, getContextMetrics, getModelCatalog, listContexts, type C
 import { subscribeToEvents } from "../api/events";
 import { deleteItem, getItem, getItemExportSnapshot, importManifest, listItemProviderCallAudits, listItems, prepareItemExport, setItemDocumentType, UploadBatchCancellationError, uploadItemImages } from "../api/items";
 import { processImageURL, reprocessItemImage } from "../api/processing";
-import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage, type TranscriptionJobSummary } from "../api/transcription";
+import { createTranscriptionJob, getTranscriptionQueue, listTranscriptionJobPage, setTranscriptionPaused, type TranscriptionJobSummary } from "../api/transcription";
 import { addWorkspaceMember, createWorkspace, deleteWorkspaceMember, listWorkspaceMembers, listWorkspaces, updateWorkspace, updateWorkspaceMember } from "../api/workspaces";
 import { applyWorkspaceToLocation, getCurrentWorkspaceId, setCurrentWorkspaceId, syncWorkspaceSelectionFromLocation, workspaceAwarePath } from "../lib/workspace";
 import { mapConcurrent } from "../lib/async";
@@ -96,6 +96,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
   let workspaceEventRefreshPending = false;
   let disposed = false;
   let queueGeneration = 0;
+  let processingControlBusy = false;
+  let processingControlError = "";
   let failedJobs: TranscriptionJobSummary[] | null = null;
   let failedAvailable = false;
   let failedCheckGeneration = 0;
@@ -129,11 +131,21 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
         <div><p class="text-2xl font-semibold">${queue.processingPages.toString()}</p><p class="text-xs text-muted-foreground">Pages processing</p></div>
       </div>
       <p class="mt-3 text-xs text-muted-foreground">Counts queued transcription jobs in this workspace, including retries. Pages still being ingested or segmented are not included. Pages transcribed counts pages with OCR text, including hOCR imports.</p>
+      ${state.auth?.user?.isAdmin ? html`<div class="mt-3"><button id="processing-control" type="button" class="${buttons}"${processingControlBusy ? " disabled" : ""}>${queue.processingPaused ? "Resume transcription" : "Stop all transcription"}</button><p class="mt-1 text-xs text-muted-foreground">${queue.processingPaused ? "Transcription is paused across all workspaces." : "Stops workers and cancels pending and running transcription jobs across all workspaces."}</p><p role="status">${processingControlError}</p></div>` : ""}
     ` : html`<h2 class="text-lg font-semibold">Transcription</h2><p class="mt-2 text-sm text-muted-foreground">Transcription status unavailable.</p>`);
     const section = document.createElement("div");
     setHTML(section, failedAvailable || failedJobs !== null ? html`<div class="mt-4 border-t border-border pt-3"><button id="failed-toggle" class="${buttons}" type="button" aria-expanded="${failedJobs !== null}">${failedJobs === null ? "Show failed jobs" : "Hide failed jobs"}</button>
       ${failedJobs !== null ? html`<p class="mt-2 text-sm" role="status">${failedError || (failedLoading ? "Loading…" : failedJobs.length ? "" : "No failed jobs.")}</p><ul class="mt-2 grid gap-2">${failedJobs.map((job) => html`<li class="rounded border border-border p-2 text-sm"><p>Page ${job.itemImageId.toString()} · ${job.errorMessage || "Transcription failed"}</p>${canWriteWorkspace(state) ? html`<button type="button" class="${buttons} mt-2" data-retry-job="${job.id.toString()}"${failedLoading ? " disabled" : ""}>Retry</button>` : ""}</li>`)}</ul>${failedNextPage ? html`<button id="failed-more" class="${buttons} mt-2" type="button"${failedLoading ? " disabled" : ""}>Load more failures</button>` : ""}` : ""}</div>` : html``);
     target.append(section);
+    target.querySelector<HTMLButtonElement>("#processing-control")?.addEventListener("click", async () => {
+      if (processingControlBusy || !state.queue) return;
+      const pause = !state.queue.processingPaused;
+      if (pause && !window.confirm("Stop transcription and cancel all pending and running jobs across all workspaces?")) return;
+      processingControlBusy = true; processingControlError = ""; renderQueue();
+      try { await setTranscriptionPaused(pause); await refreshQueue(); }
+      catch { processingControlError = "Could not update transcription processing. Refresh and try again."; }
+      finally { processingControlBusy = false; renderQueue(); }
+    });
     section.querySelector("#failed-toggle")?.addEventListener("click", () => {
       if (failedJobs !== null) { failedGeneration++; failedJobs = null; failedNextPage = ""; failedLoading = false; failedError = ""; renderQueue(); }
       else { failedJobs = []; void loadFailedJobs(); }

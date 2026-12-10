@@ -110,6 +110,34 @@ func TestLightonUsesImageOnlyAndRegisteredEndpoint(t *testing.T) {
 	}
 }
 
+func TestLightonRemovesFigureDescriptions(t *testing.T) {
+	var reply string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": reply}}}})
+	}))
+	defer server.Close()
+	cfg := config.Config{}
+	cfg.LLM.Lighton.URL = server.URL
+	descriptor, _ := New(cfg).Provider("lighton")
+	client, err := descriptor.NewClient("lightonocr3-4b-bf16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"Before<figure>### Figure\nDescription</figure>after", "Before after"},
+		{"<FIGURE class=\"image\">first</FIGURE>Text<figure>second</figure>", " Text "},
+		{"Visible text <figure>unfinished description", "Visible text  "},
+		{"The figure shows the text.", "The figure shows the text."},
+		{"<figure>only a description</figure>", ""},
+	} {
+		reply = tc.input
+		got, err := client.Extract(context.Background(), providers.Request{Model: "lightonocr3-4b-bf16", Image: providers.Image{Data: []byte("image"), MediaType: "image/png"}})
+		if err != nil || got.Text != tc.want {
+			t.Errorf("input %q: text = %q, error = %v; want %q", tc.input, got.Text, err, tc.want)
+		}
+	}
+}
+
 func TestHostedOCRTreatsEmptyReplyAsBlankCrop(t *testing.T) {
 	reply := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

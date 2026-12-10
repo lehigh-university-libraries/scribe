@@ -28,3 +28,15 @@ func AddProvenance(document, provider, model string) string {
 	}
 	return strings.Replace(document, "</head>", b.String()+"</head>", 1)
 }
+
+// AddClassificationProvenance projects the page's recorded processing data
+// into the hOCR head using TPME element names.
+func AddClassificationProvenance(document, recorded string) string {
+	if strings.TrimSpace(recorded) == "" {
+		return document
+	}
+	var escaped bytes.Buffer
+	_ = xml.EscapeText(&escaped, []byte(recorded))
+	metadata := "<meta name='tpme.application_parameters' content='" + escaped.String() + "' />\n"
+	return strings.Replace(document, "</head>", metadata+"</head>", 1)
+}

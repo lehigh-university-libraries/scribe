@@ -9,6 +9,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
+	"github.com/lehigh-university-libraries/htr/pkg/classification"
+	"github.com/lehigh-university-libraries/htr/pkg/providers"
 	ocrhandlers "github.com/lehigh-university-libraries/scribe/internal/handlers"
 	"github.com/lehigh-university-libraries/scribe/internal/hocr"
 	"github.com/lehigh-university-libraries/scribe/internal/iiif"
@@ -254,6 +256,29 @@ WHERE workspace_id = ? AND source = 'image-reprocess' AND idempotency_key = ?`,
 		response.GetCanonicalRevision() != basePage.Revision+1 ||
 		response.GetTranscriptionJobId() == 0 {
 		t.Fatalf("reprocess response = %+v", response)
+	}
+	unchanged, err := handler.ReprocessItemImage(ctx, &scribev1.ReprocessItemImageRequest{
+		ItemImageId: image.ID, ContextId: primaryContext.ID,
+		ExpectedRevision: response.GetCanonicalRevision(), SkipIfSameContext: true,
+	})
+	if err != nil || !unchanged.GetUnchanged() || unchanged.GetTranscriptionJobId() != response.GetTranscriptionJobId() || fakeOCR.transientCalls != 1 {
+		t.Fatalf("same context should not reprocess: response=%+v calls=%d err=%v", unchanged, fakeOCR.transientCalls, err)
+	}
+	ruleValue := "genre-" + uuid.NewString()
+	if _, err := contextStore.CreateRule(ctx, store.ContextSelectionRule{ContextID: primaryContext.ID, Priority: 100, Conditions: []store.RuleCondition{{Field: "catalog.genre", Operator: "eq", Value: ruleValue}}}); err != nil {
+		t.Fatal(err)
+	}
+	classifications := 0
+	handler.pageClassifier = func(context.Context, store.ItemImage, uint64) (classification.Page, providers.Result, error) {
+		classifications++
+		return classification.Page{Material: "printed", Layout: "simple", Language: "eng"}, providers.Result{EffectiveModel: "test"}, nil
+	}
+	automatic, err := handler.ReprocessItemImage(ctx, &scribev1.ReprocessItemImageRequest{
+		ItemImageId: image.ID, ExpectedRevision: response.GetCanonicalRevision(), SkipIfSameContext: true,
+		MetadataJson: fmt.Sprintf(`{"catalog.genre":%q}`, ruleValue),
+	})
+	if err != nil || !automatic.GetUnchanged() || classifications != 1 || fakeOCR.transientCalls != 1 {
+		t.Fatalf("automatic matching context: response=%+v calls=%d err=%v", automatic, classifications, err)
 	}
 
 	replayed, err := handler.ReprocessItemImage(ctx, request)

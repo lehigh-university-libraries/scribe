@@ -37,8 +37,8 @@ run "cutover_vm" {
   command = plan
   variables { cloud_application_enabled = false }
   assert {
-    condition     = output.onprem_environment.LIGHTON_URL == "https://isle-microservices.cc.lehigh.edu/lighton"
-    error_message = "The VM must use the on-premises LightOn endpoint."
+    condition     = output.onprem_environment.LIGHTON_URL == local.lighton_url && output.onprem_environment.LIGHTON_AUDIENCE == local.lighton_url
+    error_message = "The VM must use the authenticated LightOn Cloud Run endpoint."
   }
   assert {
     condition = (
@@ -65,6 +65,11 @@ run "cutover_vm" {
   }
 }
 
+override_resource {
+  override_during = plan
+  target          = google_cloud_run_v2_service.lighton[0]
+  values          = { uri = "https://lighton-example.us-east4.run.app" }
+}
 override_resource {
   override_during = plan
   target          = google_service_account.onprem

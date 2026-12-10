@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/lehigh-university-libraries/htr/pkg/openai"
@@ -68,17 +69,35 @@ func (c blankCropClient) Extract(ctx context.Context, request providers.Request)
 // LightOn's transcription mode accepts an image without a text prompt.
 type lightonClient struct{ providers.Client }
 
+// LightOn may describe illustrations in figure elements rather than read text.
+// An unfinished opening element consumes the rest of that crop.
+var lightonFigure = regexp.MustCompile(`(?is)<figure(?:\s[^>]*)?>.*?(?:</figure\s*>|$)|</figure\s*>`)
+
 func (lightonClient) Name() string { return "lighton" }
 func (c lightonClient) Extract(ctx context.Context, request providers.Request) (providers.Result, error) {
 	request.Prompt = ""
 	request.ImageOnly = true
 	request.Temperature = 0
-	return c.Client.Extract(ctx, request)
+	result, err := c.Client.Extract(ctx, request)
+	if err == nil {
+		result.Text = lightonFigure.ReplaceAllString(result.Text, " ")
+		if strings.TrimSpace(result.Text) == "" {
+			result.Text = ""
+		}
+	}
+	return result, err
 }
 func newLightonClient(descriptor Provider, model string) (providers.Client, error) {
 	endpoint, err := registeredProviderEndpoint(descriptor, model, EndpointExactOrigin)
 	if err != nil {
 		return nil, err
+	}
+	if endpoint.Audience != "" {
+		client, err := newChandraClient(descriptor, model)
+		if err != nil {
+			return nil, err
+		}
+		return lightonClient{client}, nil
 	}
 	u, err := url.Parse(endpoint.URL)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || endpoint.Audience != "" {

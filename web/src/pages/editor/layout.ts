@@ -17,6 +17,7 @@ export function renderEditorLayout(app: HTMLElement): void {
               <div class="absolute left-0 top-full z-50 mt-1 grid min-w-64 gap-0.5 rounded-md border border-border bg-card p-1 shadow-lg">
                 <button id="retranscribe-nav" type="button" class="flex w-full items-center rounded px-3 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Keep the current lines and transcribe every line again with the selected context. Pending edits are saved first.">Retranscribe lines</button>
                 <button id="reprocess-nav" type="button" class="flex w-full items-center rounded px-3 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Re-segment the whole page and transcribe every line again with the selected context. Pending edits are saved first.">Reprocess page</button>
+                <button id="reprocess-all-nav" type="button" class="hidden w-full items-center rounded px-3 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50" title="Re-segment and transcribe every page in this item. Pending edits are saved first.">Reprocess all pages</button>
               </div>
             </details>
             <button id="ground-truth-nav" class="rounded-md border px-3 py-2 text-sm text-foreground" type="button">Ground truth…</button>

@@ -71,3 +71,10 @@ SELECT
 FROM transcription_job_attempts
 WHERE job_id = sqlc.arg(job_id)
 ORDER BY attempt_number ASC;
+
+-- name: PinTranscriptionJobAttemptContext :execresult
+UPDATE transcription_job_attempts
+SET context_snapshot = sqlc.arg(context_snapshot)
+WHERE job_id = sqlc.arg(job_id) AND attempt_number = sqlc.arg(attempt_number)
+  AND input_revision = sqlc.arg(input_revision) AND lease_token = sqlc.arg(lease_token)
+  AND outcome = 'running';
