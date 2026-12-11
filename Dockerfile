@@ -42,7 +42,11 @@ RUN apk add --no-cache \
     openssl=3.5.10-r0 \
     python3=3.14.11-r0 \
     py3-pip=26.2.1-r1 \
-    poppler-utils=25.12.0-r1
+    poppler-utils=25.12.0-r1 \
+    tesseract-ocr=5.5.5-r0
+COPY config/tesseract-language-packages.txt /tmp/tesseract-language-packages.txt
+RUN xargs apk add --no-cache </tmp/tesseract-language-packages.txt \
+    && rm /tmp/tesseract-language-packages.txt
 COPY config/pdf/requirements.txt /app/pdf-requirements.txt
 RUN python3 -m venv /opt/pdf \
     && /opt/pdf/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /app/pdf-requirements.txt

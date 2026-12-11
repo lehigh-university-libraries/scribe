@@ -271,7 +271,7 @@ WHERE workspace_id = ? AND source = 'image-reprocess' AND idempotency_key = ?`,
 	classifications := 0
 	handler.pageClassifier = func(context.Context, store.ItemImage, uint64) (classification.Page, providers.Result, error) {
 		classifications++
-		return classification.Page{Material: "printed", Layout: "simple", Language: "eng"}, providers.Result{EffectiveModel: "test"}, nil
+		return classification.Page{Material: "unknown", Layout: "simple", Language: "eng"}, providers.Result{EffectiveModel: "test"}, nil
 	}
 	automatic, err := handler.ReprocessItemImage(ctx, &scribev1.ReprocessItemImageRequest{
 		ItemImageId: image.ID, ExpectedRevision: response.GetCanonicalRevision(), SkipIfSameContext: true,
