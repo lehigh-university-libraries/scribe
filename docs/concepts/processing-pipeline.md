@@ -106,10 +106,22 @@ successor job ID so clients can immediately follow the durable work.
 
 Segmentation and transcription are independent capabilities. Letters and
 medieval manuscripts start with Kraken BLLA lines; newspapers additionally use
-PP-DocLayoutV3 region reading order. A line crop is never expanded to page width
-or joined with a neighboring column. Gemini, GLM-OCR, or OpenAI transcribes each
-crop. Canonical line annotations and their ordered revisions remain the input
-to editing, export, and retry recovery.
+PP-DocLayoutV3 region reading order. Canonical line annotations and their
+ordered revisions remain the input to editing, export, and retry recovery.
+
+Each transcription provider uses that segmentation in one of four ways
+(`internal/server/page_transcription.go`, `processTranscriptionJob`):
+
+| Provider | Input | Uses Scribe segmentation |
+| --- | --- | --- |
+| Gemini, OpenAI, OpenAI-compatible, Mistral OCR | One full-page image plus the ordered line IDs and `[x,y,width,height]` boxes | Yes. The model returns only ID → text; geometry is never taken from the model. |
+| GLM-OCR (`ollama`) | The same full-page request for up to 40 lines. Denser pages are sent as reading-order chunks of 40 lines, each cropped to the union of its boxes with chunk-local IDs and coordinates. An invalid full-page response is retried once in smaller chunks. | Yes, as above. |
+| Chandra, LightOnOCR | One request per line, cropped to the line's bounding box (not its polygon). LightOn sends no prompt. | Yes, one crop per line. A crop is never widened to page width or joined with a neighboring column. |
+| Kraken (CATMuS, McCATMuS), Tesseract | The full page | No. Existing line, word, and block annotations are replaced by the recognizer's own lines and words. |
+
+Requesting a single selected line always sends that line's crop. The
+assigned text replaces the line's text body; the segmented line keeps its ID,
+target, hierarchy, and order.
 
 The initial collection assumptions are Latin-script handwriting and historical
 English newspapers. They determine the built-in presets, not the data model.

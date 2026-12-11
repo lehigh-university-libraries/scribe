@@ -109,11 +109,13 @@ direct parent-row deletion is unsupported because it bypasses repository
 ownership validation, quota accounting, and outbox creation.
 
 Page transcription attempts submit all pending line IDs in one full-page recognition
-request. Successful assignments still use the same per-line checkpoints and
+request (GLM-OCR splits pages over 40 lines into cropped chunks; Chandra and
+LightOn send one crop per line inside the job loop). Successful assignments still use the same per-line checkpoints and
 revision fence. Recovery excludes completed checkpoint IDs from its next page
 request; it sends the full image for context but cannot overwrite those restored
 line texts. Provider transport retries remain bounded by the existing policy.
-Malformed or incomplete line assignments fail without an automatic crop fallback;
+Malformed or incomplete line assignments fail without an automatic crop fallback
+(GLM-OCR retries once as smaller chunks);
 explicitly empty assignments preserve their original line subtrees. If the worker
 dies after the provider has responded but before checkpoints are written, pending
 assignments can be billed again on recovery.

@@ -47,12 +47,12 @@ func (h *Handler) recognizeKrakenJobPage(ctx context.Context, job *store.Transcr
 		if err != nil {
 			record.ErrorMessage = "full-page OCR failed"
 		}
-		_ = h.providerCallAudits.Create(ctx, record)
+		_ = h.providerCallAudits.Create(context.WithoutCancel(ctx), record)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("full-page Kraken OCR: %w", err)
 	}
-	if result.Provider != "kraken" || result.Model != pctx.TranscriptionModel || len(result.Lines) > transcriptionJobSegmentLimit() {
+	if result.Provider != "kraken" || result.Model != pctx.TranscriptionModel || len(result.Lines) > maxLocalRecognitionLines {
 		return nil, permanentTranscriptionFailure("invalid Kraken OCR response")
 	}
 	scope := fmt.Sprintf("transcription-job-%d-recognition", job.ID)

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -94,5 +96,26 @@ func TestSafeTranscriptionFailureMessagePreservesMissingWorkspaceCredentialActio
 	const want = "workspace provider credential is not configured"
 	if got := SafeTranscriptionFailureMessage(fmt.Errorf("prepare Gemini request: %s", want)); got != want {
 		t.Fatalf("SafeTranscriptionFailureMessage() = %q; want %q", got, want)
+	}
+}
+
+func TestSafeTranscriptionFailureMessageNamesTesseractStep(t *testing.T) {
+	t.Parallel()
+	for _, want := range safeTesseractFailures {
+		for _, err := range []error{errors.New(want), fmt.Errorf("process job: %w", errors.New(want))} {
+			if got := SafeTranscriptionFailureMessage(err); got != want {
+				t.Errorf("SafeTranscriptionFailureMessage(%q) = %q; want %q", err, got, want)
+			}
+		}
+	}
+	const secret = "PRIVATE_IIIF_URL"
+	if got := SafeTranscriptionFailureMessage(fmt.Errorf("fetch image for Tesseract OCR: status 404 %s", secret)); got != "tesseract image fetch failed" {
+		t.Errorf("image fetch failure = %q; want tesseract image fetch failed", got)
+	}
+	if got := SafeTranscriptionFailureMessage(fmt.Errorf("fetch image for Tesseract OCR: %w", context.Canceled)); got != "transcription attempt was interrupted" {
+		t.Errorf("canceled image fetch = %q; want interrupted", got)
+	}
+	if got := SafeTranscriptionFailureMessage(fmt.Errorf("%s tesseract ocr timed out extra", secret)); got == "tesseract ocr timed out" {
+		t.Errorf("non-suffix match %q must not be reported as a fixed Tesseract failure", got)
 	}
 }

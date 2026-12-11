@@ -972,6 +972,10 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	}
 	total := len(lines)
 	maxSegments := transcriptionJobSegmentLimit()
+	if nativeOCR {
+		// Local recognition already produced the text; no provider call per line.
+		maxSegments = maxLocalRecognitionLines
+	}
 	if total > maxSegments {
 		return permanentTranscriptionFailure(fmt.Sprintf(
 			"transcription job contains %d segments; configured maximum is %d",

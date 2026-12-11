@@ -1572,6 +1572,15 @@ func SafeTranscriptionFailureMessage(err error) string {
 	return safeTranscriptionErrorMessage(err.Error())
 }
 
+var safeTesseractFailures = []string{
+	"tesseract ocr timed out",
+	"tesseract ocr exited with an error",
+	"tesseract ocr output exceeds limit",
+	"tesseract ocr output is invalid",
+	"tesseract page geometry does not match image",
+	"tesseract page exceeds line limit",
+}
+
 func safeTranscriptionErrorMessage(message string) string {
 	normalized := strings.ToLower(strings.TrimSpace(message))
 	switch {
@@ -1591,6 +1600,17 @@ func safeTranscriptionErrorMessage(message string) string {
 		return "workspace provider credential is invalid"
 	case strings.Contains(normalized, "worker shutting down"), strings.Contains(normalized, "context canceled"), strings.Contains(normalized, "deadline exceeded"):
 		return "transcription attempt was interrupted"
+	case strings.HasPrefix(normalized, "fetch image for tesseract ocr"):
+		return "tesseract image fetch failed"
+	}
+	// Server-authored Tesseract failures are reported verbatim; the returned
+	// value is always the constant, never caller text.
+	for _, fixed := range safeTesseractFailures {
+		if strings.HasSuffix(normalized, fixed) {
+			return fixed
+		}
+	}
+	switch {
 	case strings.Contains(normalized, "provider"), strings.Contains(normalized, "transcription failed for"):
 		return "transcription provider request failed"
 	default:

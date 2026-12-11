@@ -78,9 +78,11 @@ The built-in presets cover these starting collections:
 | Historical English newspapers | PP-DocLayoutV3 layout reading order, with Kraken BLLA lines |
 
 Each material has **GLM-OCR**, **Gemini Pro**, **Gemini Flash**, and **OpenAI**
-presets. **Letters + GLM-OCR** is the system default. Every detected line is
-transcribed from its own crop; columns and narrow marginal notes retain their
-original bounds. Newspaper layout orders the detected lines by column; lines
+presets. **Letters + GLM-OCR** is the system default. These models read the
+page together with the detected line boxes and return text for each line, so
+columns and narrow marginal notes keep their segmented bounds. See
+[supported OCR recipes](../concepts/processing-pipeline.md#supported-ocr-recipes)
+for how each provider uses segmentation. Newspaper layout orders the detected lines by column; lines
 outside the detected layout regions remain available at the end in Kraken order.
 
 Transcription choices include glm-ocr:bf16, gemini-3.1-pro-preview,
