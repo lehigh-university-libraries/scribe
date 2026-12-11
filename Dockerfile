@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-base
-FROM islandora/scyllaridae:7@sha256:60cdaf50484ec1f6ec1d62626d682acb6bdd38d309591bc33a47e5075b66ad53 AS scyllaridae
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS go-base
+FROM islandora/scyllaridae:7@sha256:bce112baa98a29d0a0130bd7d024d292565c41423bd41bae71c3e5bb78493f8d AS scyllaridae
 FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0 AS cloudsql
 
 # Repeated containerized tests reuse this prepared toolchain instead of
@@ -9,9 +9,9 @@ FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07
 FROM go-base AS test-runner
 ARG SCRIBE_TEST_RUNNER_FINGERPRINT
 WORKDIR /app
-# renovate: datasource=repology depName=alpine_3_24/build-base
+# renovate: datasource=repology depName=alpine_3_25/build-base
 ARG BUILD_BASE_VERSION=0.5-r4
-# renovate: datasource=repology depName=alpine_3_24/libxml2-utils
+# renovate: datasource=repology depName=alpine_3_25/libxml2-utils
 ARG LIBXML2_UTILS_VERSION=2.13.9-r5
 RUN apk add --no-cache \
     build-base="${BUILD_BASE_VERSION}" \
@@ -37,23 +37,23 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-readiness ./cmd/readiness \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-pdf-export ./cmd/pdf-export
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 WORKDIR /app
-# renovate: datasource=repology depName=alpine_3_24/tesseract-ocr
-ARG TESSERACT_VERSION=5.5.2-r0
-# renovate: datasource=repology depName=alpine_3_24/ca-certificates
+# renovate: datasource=repology depName=alpine_3_25/tesseract-ocr
+ARG TESSERACT_VERSION=5.5.5-r0
+# renovate: datasource=repology depName=alpine_3_25/ca-certificates
 ARG CA_CERTIFICATES_VERSION=20261020-r0
-# renovate: datasource=repology depName=alpine_3_24/curl
+# renovate: datasource=repology depName=alpine_3_25/curl
 ARG CURL_VERSION=8.23.0-r0
-# renovate: datasource=repology depName=alpine_3_24/jq
+# renovate: datasource=repology depName=alpine_3_25/jq
 ARG JQ_VERSION=1.8.2-r0
-# renovate: datasource=repology depName=alpine_3_24/openssl
+# renovate: datasource=repology depName=alpine_3_25/openssl
 ARG OPENSSL_VERSION=3.5.10-r0
-# renovate: datasource=repology depName=alpine_3_24/python3
+# renovate: datasource=repology depName=alpine_3_25/python3
 ARG PYTHON3_VERSION=3.14.11-r0
-# renovate: datasource=repology depName=alpine_3_24/py3-pip
-ARG PY3_PIP_VERSION=26.1.2-r1
-# renovate: datasource=repology depName=alpine_3_24/poppler-utils
+# renovate: datasource=repology depName=alpine_3_25/py3-pip
+ARG PY3_PIP_VERSION=26.2.1-r1
+# renovate: datasource=repology depName=alpine_3_25/poppler-utils
 ARG POPPLER_UTILS_VERSION=25.12.0-r1
 RUN apk add --no-cache \
     ca-certificates="${CA_CERTIFICATES_VERSION}" \
