@@ -9,9 +9,13 @@ FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07
 FROM go-base AS test-runner
 ARG SCRIBE_TEST_RUNNER_FINGERPRINT
 WORKDIR /app
+# renovate: datasource=repology depName=alpine_3_25/build-base
+ARG BUILD_BASE_VERSION=0.5-r4
+# renovate: datasource=repology depName=alpine_3_25/libxml2-utils
+ARG LIBXML2_UTILS_VERSION=2.13.9-r5
 RUN apk add --no-cache \
-    build-base=0.5-r4 \
-    libxml2-utils=2.13.9-r5
+    build-base="${BUILD_BASE_VERSION}" \
+    libxml2-utils="${LIBXML2_UTILS_VERSION}"
 LABEL org.libops.scribe.test-runner-fingerprint=${SCRIBE_TEST_RUNNER_FINGERPRINT}
 
 FROM go-base AS builder
@@ -37,14 +41,28 @@ FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25d
 WORKDIR /app
 # renovate: datasource=repology depName=alpine_3_25/tesseract-ocr
 ARG TESSERACT_VERSION=5.5.5-r0
+# renovate: datasource=repology depName=alpine_3_25/ca-certificates
+ARG CA_CERTIFICATES_VERSION=20261020-r0
+# renovate: datasource=repology depName=alpine_3_25/curl
+ARG CURL_VERSION=8.23.0-r0
+# renovate: datasource=repology depName=alpine_3_25/jq
+ARG JQ_VERSION=1.8.2-r0
+# renovate: datasource=repology depName=alpine_3_25/openssl
+ARG OPENSSL_VERSION=3.5.10-r0
+# renovate: datasource=repology depName=alpine_3_25/python3
+ARG PYTHON3_VERSION=3.14.11-r0
+# renovate: datasource=repology depName=alpine_3_25/py3-pip
+ARG PY3_PIP_VERSION=26.2.1-r1
+# renovate: datasource=repology depName=alpine_3_25/poppler-utils
+ARG POPPLER_UTILS_VERSION=25.12.0-r1
 RUN apk add --no-cache \
-    ca-certificates=20261020-r0 \
-    curl=8.23.0-r0 \
-    jq=1.8.2-r0 \
-    openssl=3.5.10-r0 \
-    python3=3.14.11-r0 \
-    py3-pip=26.2.1-r1 \
-    poppler-utils=25.12.0-r1 \
+    ca-certificates="${CA_CERTIFICATES_VERSION}" \
+    curl="${CURL_VERSION}" \
+    jq="${JQ_VERSION}" \
+    openssl="${OPENSSL_VERSION}" \
+    python3="${PYTHON3_VERSION}" \
+    py3-pip="${PY3_PIP_VERSION}" \
+    poppler-utils="${POPPLER_UTILS_VERSION}" \
     tesseract-ocr="${TESSERACT_VERSION}" \
     tesseract-ocr-data-afr="${TESSERACT_VERSION}" \
     tesseract-ocr-data-ara="${TESSERACT_VERSION}" \
