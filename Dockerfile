@@ -35,6 +35,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 WORKDIR /app
+# renovate: datasource=repology depName=alpine_3_24/tesseract-ocr
+ARG TESSERACT_VERSION=5.5.2-r0
 RUN apk add --no-cache \
     ca-certificates=20261020-r0 \
     curl=8.23.0-r0 \
@@ -43,10 +45,74 @@ RUN apk add --no-cache \
     python3=3.14.11-r0 \
     py3-pip=26.1.2-r1 \
     poppler-utils=25.12.0-r1 \
-    tesseract-ocr=5.5.2-r0
-COPY config/tesseract-language-packages.txt /tmp/tesseract-language-packages.txt
-RUN xargs apk add --no-cache </tmp/tesseract-language-packages.txt \
-    && rm /tmp/tesseract-language-packages.txt
+    tesseract-ocr="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-afr="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ara="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-aze="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-bel="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ben="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-bul="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-cat="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ces="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-chi_sim="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-chi_tra="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-chr="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-dan="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-deu="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-eng="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-enm="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-epo="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-equ="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-est="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-eus="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-fin="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-fra="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-frk="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-frm="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-glg="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-grc="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-heb="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-hin="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-hrv="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-hun="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ind="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-isl="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ita="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ita_old="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-jpn="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-kan="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-kat="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-khm="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-kor="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-lat="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-lav="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-lit="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-mal="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-mkd="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-mlt="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-msa="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-nld="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-nor="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-osd="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-pol="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-por="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ron="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-rus="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-slk="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-slv="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-spa="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-spa_old="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-sqi="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-srp="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-swa="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-swe="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-tam="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-tel="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-tgl="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-tha="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-tur="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-ukr="${TESSERACT_VERSION}" \
+    tesseract-ocr-data-vie="${TESSERACT_VERSION}"
 COPY config/pdf/requirements.txt /app/pdf-requirements.txt
 RUN python3 -m venv /opt/pdf \
     && /opt/pdf/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /app/pdf-requirements.txt
