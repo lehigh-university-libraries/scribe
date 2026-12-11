@@ -55,6 +55,9 @@ func (h *Handler) classifyPage(ctx context.Context, img store.ItemImage, workspa
 // recommendedClassificationContext supplies the built-in fallback when no
 // workspace rule matches. An available catalog language overrides the guess.
 func recommendedClassificationContext(page classification.Page, catalogLanguage string) string {
+	if page.Material == "printed" && page.Layout == "multi_column" {
+		return "Newspapers + GLM-OCR"
+	}
 	if page.Material != "manuscript" {
 		return ""
 	}

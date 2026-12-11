@@ -35,7 +35,7 @@ func PageLineTask(width, height int, boxes []PageLineBox) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`%s Transcribe each specified line from this document page. Use the full page for context, but assign only text inside each line box to its ID. Coordinates are original-image pixels [x,y,width,height]; the original page is %d by %d pixels. Return exactly one entry for every supplied ID, including empty text for an illegible or empty line. Never merge lines or invent IDs. Return only JSON in this form: {"lines":[{"id":1,"text":"transcription"}]}. Do not return coordinates, commentary or Markdown.
+	return fmt.Sprintf(`%s Transcribe each specified line from this document image. Use the supplied image for context, but assign only text inside each line box to its ID. Coordinates are supplied-image pixels [x,y,width,height]; the image is %d by %d pixels. Return exactly one entry for every supplied ID, including empty text for an illegible or empty line. Never merge lines or invent IDs. Return only JSON in this form: {"lines":[{"id":1,"text":"transcription"}]}. Do not return coordinates, commentary or Markdown.
 Line boxes: %s`, DiplomaticTranscriptionInstructions, width, height, data), nil
 }
 

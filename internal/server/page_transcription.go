@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lehigh-university-libraries/scribe/internal/config"
@@ -13,31 +14,27 @@ import (
 	"github.com/lehigh-university-libraries/scribe/internal/store"
 )
 
-// pageLineTask sends only line IDs and boxes. Geometry is never returned by
-// the model, avoiding the output-token cost of repeating a layout template.
-func pageLineTask(img store.ItemImage, items []any) (string, error) {
+// pageLineBoxes validates the original geometry and preserves reading order.
+func pageLineBoxes(img store.ItemImage, items []any) ([]hocr.PageLineBox, error) {
 	boxes := make([]hocr.PageLineBox, 0, len(items))
 	ids := make(map[string]bool, len(items))
 	for i, value := range items {
 		anno, ok := value.(map[string]any)
 		if !ok || annStringValue(anno, "textGranularity") != "line" || extractCanvasURI(anno) != img.CanvasURI {
-			return "", errors.New("invalid page transcription target")
+			return nil, errors.New("invalid page transcription target")
 		}
 		id := annStringValue(anno, "id")
 		if id == "" || ids[id] {
-			return "", errors.New("invalid page transcription line identity")
+			return nil, errors.New("invalid page transcription line identity")
 		}
 		ids[id] = true
 		x1, y1, x2, y2, err := parseXYWH(extractFragment(anno))
 		if err != nil || x1 < 0 || y1 < 0 || x2 <= x1 || y2 <= y1 || int64(x2) > int64(img.Width) || int64(y2) > int64(img.Height) {
-			return "", errors.New("invalid page transcription geometry")
+			return nil, errors.New("invalid page transcription geometry")
 		}
 		boxes = append(boxes, hocr.PageLineBox{ID: i + 1, Box: [4]int{x1, y1, x2 - x1, y2 - y1}})
 	}
-	if len(boxes) == 0 {
-		return "", errors.New("page transcription requires lines")
-	}
-	return hocr.PageLineTask(int(img.Width), int(img.Height), boxes)
+	return boxes, nil
 }
 
 // pageLineAssignments validates the entire response before changing any line.
@@ -78,9 +75,12 @@ func pageLineAssignments(response string, items []any) (map[string]string, error
 }
 
 func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, workspaceID uint64, userID *uint64) (map[string]string, error) {
-	task, err := pageLineTask(img, items)
+	boxes, err := pageLineBoxes(img, items)
 	if err != nil {
 		return nil, err
+	}
+	if len(boxes) == 0 {
+		return nil, errors.New("page transcription requires lines")
 	}
 	ctx = h.transcriptionProviderContext(ctx, img, pctx, workspaceID, userID)
 	if hocr.PerLineProvider(pctx.TranscriptionProvider) {
@@ -95,9 +95,56 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 		}
 		return texts, nil
 	}
-	path, cleanup, err := h.regionFetcher()(ctx, img.ImageURL, 0, 0, int(img.Width), int(img.Height))
+	const glmPageLineLimit = 40
+	glm := strings.EqualFold(pctx.TranscriptionProvider, "ollama") && strings.EqualFold(pctx.TranscriptionModel, "glm-ocr:bf16")
+	if glm && len(items) > glmPageLineLimit {
+		return h.transcribeGLMCrops(ctx, img, pctx, items, boxes, glmPageLineLimit)
+	}
+	fullPage := [4]int{0, 0, int(img.Width), int(img.Height)}
+	texts, invalid, err := h.transcribeLineGroup(ctx, img, pctx, items, boxes, fullPage)
+	if glm && invalid {
+		return h.transcribeGLMCrops(ctx, img, pctx, items, boxes, min(glmPageLineLimit/2, max(1, len(items)/2)))
+	}
+	return texts, err
+}
+
+// Crops follow the segmentor's reading order. Each call has local line IDs and
+// coordinates. The assignments still update the original annotation IDs.
+func (h *Handler) transcribeGLMCrops(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, boxes []hocr.PageLineBox, limit int) (map[string]string, error) {
+	texts := make(map[string]string, len(items))
+	offset := 0
+	for group := range slices.Chunk(boxes, limit) {
+		crop := [4]int{int(img.Width), int(img.Height), 0, 0}
+		for _, line := range group {
+			x, y, w, h := line.Box[0], line.Box[1], line.Box[2], line.Box[3]
+			crop = [4]int{min(crop[0], x), min(crop[1], y), max(crop[2], x+w), max(crop[3], y+h)}
+		}
+		local := slices.Clone(group)
+		for i := range local {
+			local[i].ID = i + 1
+			local[i].Box[0] -= crop[0]
+			local[i].Box[1] -= crop[1]
+		}
+		assignments, _, err := h.transcribeLineGroup(ctx, img, pctx, items[offset:offset+len(group)], local, crop)
+		if err != nil {
+			return nil, err
+		}
+		for id, text := range assignments {
+			texts[id] = text
+		}
+		offset += len(group)
+	}
+	return texts, nil
+}
+
+func (h *Handler) transcribeLineGroup(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, boxes []hocr.PageLineBox, crop [4]int) (map[string]string, bool, error) {
+	task, err := hocr.PageLineTask(crop[2]-crop[0], crop[3]-crop[1], boxes)
 	if err != nil {
-		return nil, fmt.Errorf("fetch transcription page: %w", err)
+		return nil, false, err
+	}
+	path, cleanup, err := h.regionFetcher()(ctx, img.ImageURL, crop[0], crop[1], crop[2], crop[3])
+	if err != nil {
+		return nil, false, fmt.Errorf("fetch transcription page: %w", err)
 	}
 	defer cleanup()
 	ctx = hocr.WithTranscriptionTask(ctx, task)
@@ -110,11 +157,12 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 			for _, item := range items {
 				texts[annStringValue(item.(map[string]any), "id")] = ""
 			}
-			return texts, nil
+			return texts, false, nil
 		}
-		return nil, transcriptionJobFailureForSegment(err)
+		return nil, false, transcriptionJobFailureForSegment(err)
 	}
-	return pageLineAssignments(response, items)
+	texts, err := pageLineAssignments(response, items)
+	return texts, err != nil, err
 }
 
 func (h *Handler) regionFetcher() func(context.Context, string, int, int, int, int) (string, func(), error) {

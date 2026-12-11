@@ -15,15 +15,16 @@ import (
 )
 
 func TestRecommendedClassificationContext(t *testing.T) {
-	for _, tc := range []struct{ material, guess, catalog, want string }{
-		{"manuscript", "lat", "", "Medieval manuscripts + LightOnOCR"},
-		{"manuscript", "lat", "eng", "Letters + Gemini Pro"},
-		{"manuscript", "eng", "LAT", "Medieval manuscripts + LightOnOCR"},
-		{"manuscript", "unknown", "", "Letters + Gemini Pro"},
-		{"printed", "lat", "", ""},
-		{"unknown", "unknown", "", ""},
+	for _, tc := range []struct{ material, layout, guess, catalog, want string }{
+		{"manuscript", "multi_column", "lat", "", "Medieval manuscripts + LightOnOCR"},
+		{"manuscript", "multi_column", "lat", "eng", "Letters + Gemini Pro"},
+		{"manuscript", "multi_column", "eng", "LAT", "Medieval manuscripts + LightOnOCR"},
+		{"manuscript", "multi_column", "unknown", "", "Letters + Gemini Pro"},
+		{"printed", "simple", "lat", "", ""},
+		{"printed", "multi_column", "eng", "", "Newspapers + GLM-OCR"},
+		{"unknown", "multi_column", "unknown", "", ""},
 	} {
-		page := classification.Page{Material: tc.material, Language: tc.guess}
+		page := classification.Page{Material: tc.material, Layout: tc.layout, Language: tc.guess}
 		if got := recommendedClassificationContext(page, tc.catalog); got != tc.want {
 			t.Errorf("%+v: got %q, want %q", tc, got, tc.want)
 		}
