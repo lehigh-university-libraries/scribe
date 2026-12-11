@@ -64,6 +64,7 @@ func systemContexts(cfg config.Config) []store.Context {
 		}
 	}
 	catalog = append(catalog, store.Context{Name: "Medieval manuscripts + Kraken CATMuS", DocumentType: "manuscript", Description: "Full-page BLLA recognition with CATMuS Medieval v1.6.2.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "catmus-medieval"}, store.Context{Name: "Letters + Kraken McCATMuS", DocumentType: "letter", Description: "Full-page BLLA recognition of 16th–21st century handwriting with McCATMuS.", SegmentationModel: "kraken", TranscriptionProvider: "kraken", TranscriptionModel: "mccatmus"})
+	catalog = append(catalog, store.Context{Name: "Printed text + Tesseract", DocumentType: "generic", Description: "Recognize printed text with local Tesseract OCR.", SegmentationModel: "kraken", TranscriptionProvider: "tesseract", TranscriptionModel: "auto"})
 	return catalog
 }
 

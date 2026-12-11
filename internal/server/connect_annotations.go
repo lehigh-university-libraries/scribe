@@ -381,8 +381,8 @@ func (h *Handler) EnrichAnnotation(ctx context.Context, req *scribev1.EnrichAnno
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "processing context is not executable")
 	}
 
-	if processingContext.TranscriptionProvider == "kraken" {
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "kraken contexts require whole-page reprocessing")
+	if processingContext.TranscriptionProvider == "kraken" || processingContext.TranscriptionProvider == "tesseract" {
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "native OCR contexts require whole-page reprocessing")
 	}
 
 	releaseProcessing, err := h.acquireTranscriptionProcessingSlot(ctx, h.currentWorkspaceID(ctx), processingContext)

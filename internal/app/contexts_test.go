@@ -13,17 +13,17 @@ func systemContextTestConfig() config.Config {
 	cfg.Segmentation.Models = []string{"kraken", "newspapers", "layout+kraken"}
 	return cfg
 }
-func TestDocumentContextsUseOnlyRegisteredSegmentorsAndLLMTranscription(t *testing.T) {
+func TestDocumentContextsUseOnlyRegisteredProviders(t *testing.T) {
 	cfg := systemContextTestConfig()
 	catalog := systemContexts(cfg)
-	if len(catalog) != 26 {
+	if len(catalog) != 27 {
 		t.Fatalf("catalog size = %d", len(catalog))
 	}
 	if err := validateSystemContextCatalog(cfg, catalog); err != nil {
 		t.Fatal(err)
 	}
 	for _, preset := range catalog {
-		if preset.TranscriptionProvider != "ollama" && preset.TranscriptionProvider != "gemini" && preset.TranscriptionProvider != "openai" && preset.TranscriptionProvider != "kraken" {
+		if preset.TranscriptionProvider != "ollama" && preset.TranscriptionProvider != "gemini" && preset.TranscriptionProvider != "openai" && preset.TranscriptionProvider != "kraken" && preset.TranscriptionProvider != "tesseract" {
 			t.Fatalf("unsupported transcription: %+v", preset)
 		}
 		if preset.IsDefault != (preset.Name == "Letters + GLM-OCR") {
