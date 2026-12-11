@@ -31,7 +31,11 @@ func TestPageTranscriptionAssignmentsPreserveCanonicalGeometryAndMetadata(t *tes
 	anno["body"] = map[string]any{"type": "TextualBody", "id": "https://example.org/old-body", "value": "old first", "language": "la", "custom": map[string]any{"keep": true}}
 	anno["custom"] = map[string]any{"keep": true}
 	original, _ := json.Marshal(items)
-	prompt, err := pageLineTask(img, items)
+	boxes, err := pageLineBoxes(img, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := hocr.PageLineTask(int(img.Width), int(img.Height), boxes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +114,7 @@ func TestPageTranscriptionRejectsInvalidTargetsBeforeCallingProvider(t *testing.
 			case "duplicate IDs":
 				items[1].(map[string]any)["id"] = "line-a"
 			}
-			if _, err := pageLineTask(img, items); err == nil {
+			if _, err := pageLineBoxes(img, items); err == nil {
 				t.Fatal("accepted invalid target")
 			}
 		})
@@ -338,5 +342,52 @@ func TestHostedOCRJobCommitsEachLineAndIsolatesFailures(t *testing.T) {
 	completed, err := h.transcriptionJobs.Get(ctx, id)
 	if err != nil || completed.CompletedSegments != 2 || completed.FailedSegments != 1 || completed.Status != store.TranscriptionJobStatusCompleted {
 		t.Fatalf("job=%+v err=%v", completed, err)
+	}
+}
+
+func TestGLMPageTranscriptionUsesBoundedCrops(t *testing.T) {
+	for _, count := range []int{2, 41} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			img, _ := pageTranscriptionFixture()
+			img.Height = 200
+			items := make([]any, count)
+			for i := range items {
+				items[i] = transcriptionAnnotation(fmt.Sprint(i), "line", "old", img.CanvasURI, models.BBox{X1: 5, Y1: i*3 + 2, X2: 90, Y2: i*3 + 4})
+			}
+			var crops [][4]int
+			var want [][4]int
+			sizes := []int{0, 1, 1}
+			if count == 2 {
+				want = [][4]int{{0, 0, 100, 200}, {5, 2, 90, 4}, {5, 5, 90, 7}}
+			} else {
+				want = [][4]int{{5, 2, 90, 121}, {5, 122, 90, 124}}
+				sizes = []int{40, 1}
+			}
+			ocr := &checkpointOCR{transcribe: func(_ context.Context, call int) (string, error) {
+				if call > len(sizes) {
+					t.Fatalf("unexpected call %d", call)
+				}
+				if sizes[call-1] == 0 {
+					return `{"lines":[`, nil
+				}
+				lines := make([]string, sizes[call-1])
+				for i := range lines {
+					lines[i] = fmt.Sprintf(`{"id":%d,"text":"call %d"}`, i+1, call)
+				}
+				return `{"lines":[` + strings.Join(lines, ",") + `]}`, nil
+			}}
+			h := &Handler{ocr: ocr, imageRegionFetcher: func(_ context.Context, _ string, x1, y1, x2, y2 int) (string, func(), error) {
+				crops = append(crops, [4]int{x1, y1, x2, y2})
+				return "fixture", func() {}, nil
+			}}
+			result, err := h.transcribePageLines(context.Background(), img, store.Context{TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16"}, items, 3, nil)
+			if err != nil || len(result) != count || !reflect.DeepEqual(crops, want) {
+				t.Fatalf("results=%d crops=%v want=%v err=%v", len(result), crops, want, err)
+			}
+			last := fmt.Sprint(count - 1)
+			if !strings.Contains(result[last], fmt.Sprintf(`"value":"call %d"`, len(sizes))) {
+				t.Fatalf("last line assignment = %q", result[last])
+			}
+		})
 	}
 }

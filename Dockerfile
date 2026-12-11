@@ -41,7 +41,7 @@ RUN apk add --no-cache \
     jq=1.8.2-r0 \
     openssl=3.5.10-r0 \
     python3=3.14.11-r0 \
-    py3-pip=26.1.2-r1 \
+    py3-pip=26.2.1-r1 \
     poppler-utils=25.12.0-r1
 COPY config/pdf/requirements.txt /app/pdf-requirements.txt
 RUN python3 -m venv /opt/pdf \
