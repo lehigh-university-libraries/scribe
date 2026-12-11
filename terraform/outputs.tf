@@ -22,6 +22,7 @@ locals {
         audience              = service.audience
         urls                  = service.urls
         image                 = service.image
+        replicas              = model == local.default_ollama_model ? local.ollama_replica_urls : []
       }
     } : {}
     ocr_services = {

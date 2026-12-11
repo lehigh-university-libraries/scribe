@@ -3,6 +3,7 @@ package providerregistry
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/lehigh-university-libraries/htr/pkg/httpclient"
 	"github.com/lehigh-university-libraries/htr/pkg/ollama"
@@ -28,11 +29,15 @@ func newOllamaClient(descriptor Provider, model string) (providers.Client, error
 		}
 		authenticator = httpclient.BearerAuthenticator{Source: identityTokens, Audience: audience}
 	}
+	timeout := descriptor.Limits.Timeout
+	if audience != "" {
+		timeout = 5 * time.Minute
+	}
 	client, err := ollama.NewClient(ollama.Options{
 		Endpoint:         endpoint.URL,
 		HTTPClient:       diagnosticHTTPClient(nil),
 		Authenticator:    authenticator,
-		Timeout:          descriptor.Limits.Timeout,
+		Timeout:          timeout,
 		MaxImageBytes:    uploadlimits.MaxImageBytes,
 		MaxResponseBytes: descriptor.Limits.MaxResponseBytes,
 	})

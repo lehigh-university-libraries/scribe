@@ -237,6 +237,7 @@ type Detector interface {
 // Registry is the immutable runtime catalog derived from trusted server
 // configuration.
 type Registry struct {
+	hostedReplicas        map[string][]string
 	providers             map[string]Provider
 	providerOrder         []string
 	defaultProvider       string
@@ -353,6 +354,7 @@ func New(cfg config.Config, configure ...Option) Registry {
 	segmentationModels := models(selectionIDs, defaultSegmentation)
 
 	return Registry{
+		hostedReplicas:        cloneHostedReplicas(cfg.HostedReplicas),
 		providers:             providerMap,
 		providerOrder:         providerOrder,
 		defaultProvider:       defaultProvider,

@@ -41,7 +41,7 @@ func Diagnostic(err error) string {
 	}
 	// Prefixes are fixed names; never return the remainder of the error.
 	for _, prefix := range []string{
-		"parse config", "read /etc/scribe/config.yaml", "parse OLLAMA_MODEL_ENDPOINTS_JSON", "parse OLLAMA_MODELS_JSON",
+		"parse SCRIBE_HOSTED_REPLICAS_JSON", "invalid SCRIBE_HOSTED_REPLICAS_JSON", "parse config", "read /etc/scribe/config.yaml", "parse OLLAMA_MODEL_ENDPOINTS_JSON", "parse OLLAMA_MODELS_JSON",
 		"parse SEGMENTATION_MODEL_ENDPOINTS_JSON", "parse SEGMENTATION_MODELS_JSON",
 		"trusted proxy CIDRs", "trusted proxy hosts", "server.trusted_proxy_cidrs", "server.trusted_proxy_hosts",
 		"public_base_url", "pagination.signing_key", "cors.allowed_origins", "auth.preview_anonymous", "auth.external_jwt_issuers",

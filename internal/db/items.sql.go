@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -325,46 +326,16 @@ FROM (
     CAST(COUNT(*) OVER (PARTITION BY ii.item_id) AS UNSIGNED) AS image_count,
     ROW_NUMBER() OVER (PARTITION BY ii.item_id ORDER BY ii.sequence ASC, ii.id ASC) AS image_rank
   FROM item_images ii
-  JOIN (
-    SELECT i.id
-    FROM items i
-    WHERE i.workspace_id = ?
-      AND (
-        i.name LIKE ? ESCAPE '!'
-        OR i.id LIKE ? ESCAPE '!'
-        OR i.external_reference_id LIKE ? ESCAPE '!'
-        OR CAST(i.source_type AS CHAR) LIKE CAST(? AS CHAR) ESCAPE '!'
-        OR JSON_SEARCH(CAST(i.metadata AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, 'one', CAST(? AS CHAR CHARACTER SET utf8mb4), '!') IS NOT NULL
-        OR EXISTS (
-          SELECT 1 FROM annotations a
-          JOIN item_images image ON image.id = a.item_image_id AND image.workspace_id = a.workspace_id
-          WHERE a.workspace_id = i.workspace_id AND image.item_id = i.id
-            AND JSON_SEARCH(CAST(a.payload AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, 'one', CAST(? AS CHAR CHARACTER SET utf8mb4), '!', '$.body.value', '$.body[*].value') IS NOT NULL
-        )
-      )
-      AND (
-        ? IS NULL
-        OR i.created_at < ?
-        OR (
-          i.created_at = ?
-          AND i.id < ?
-        )
-      )
-    ORDER BY i.created_at DESC, i.id DESC
-    LIMIT ?
-  ) page ON page.id = ii.item_id
+  WHERE ii.workspace_id = ?
+    AND ii.item_id IN (/*SLICE:item_ids*/?)
 ) ranked
 WHERE ranked.image_rank = 1
 ORDER BY ranked.item_id ASC
 `
 
 type ListItemPreviewsForItemsPageManualParams struct {
-	WorkspaceID       uint64       `json:"workspace_id"`
-	FilterPattern     string       `json:"filter_pattern"`
-	FilterJsonPattern interface{}  `json:"filter_json_pattern"`
-	CursorCreatedAt   sql.NullTime `json:"cursor_created_at"`
-	CursorID          string       `json:"cursor_id"`
-	Limit             int32        `json:"limit"`
+	WorkspaceID uint64   `json:"workspace_id"`
+	ItemIds     []string `json:"item_ids"`
 }
 
 type ListItemPreviewsForItemsPageManualRow struct {
@@ -385,20 +356,18 @@ type ListItemPreviewsForItemsPageManualRow struct {
 }
 
 func (q *Queries) ListItemPreviewsForItemsPageManual(ctx context.Context, arg ListItemPreviewsForItemsPageManualParams) ([]ListItemPreviewsForItemsPageManualRow, error) {
-	rows, err := q.db.QueryContext(ctx, listItemPreviewsForItemsPageManual,
-		arg.WorkspaceID,
-		arg.FilterPattern,
-		arg.FilterPattern,
-		arg.FilterPattern,
-		arg.FilterPattern,
-		arg.FilterJsonPattern,
-		arg.FilterJsonPattern,
-		arg.CursorCreatedAt,
-		arg.CursorCreatedAt,
-		arg.CursorCreatedAt,
-		arg.CursorID,
-		arg.Limit,
-	)
+	query := listItemPreviewsForItemsPageManual
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.WorkspaceID)
+	if len(arg.ItemIds) > 0 {
+		for _, v := range arg.ItemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(arg.ItemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

@@ -176,3 +176,11 @@ they can resume when the services restart with `docker compose up -d api worker`
 Stopping the worker alone does not stop uploads processed by API requests.
 Individual transcription jobs can be canceled through the transcription API;
 stopping the services does not cancel or delete queued jobs.
+
+The on-prem database worker pool uses numbered Cloud Run OCR routes in
+`us-east4`. Worker 1 uses the services ending in `-1`, worker 2 uses `-2`,
+and worker 3 uses `-3`. After applying Terraform, refresh
+`SCRIBE_HOSTED_REPLICAS_JSON` from the `onprem_environment` output and
+recreate the API and worker containers with the updated image and environment.
+Each numbered service accepts one inference request at a time. GLM-OCR and
+LightOnOCR use L4 GPUs. The segmentor replicas use the current CPU image.

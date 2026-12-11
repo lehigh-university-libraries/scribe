@@ -380,7 +380,7 @@ func (s *Service) ProcessImageWithContext(ctx context.Context, imagePath string,
 		return s.generateHOCRFromDetectedLines(lines, width, height), selectedProvider, "", nil
 	}
 
-	llmProvider, providerName, model, err := s.initLLMProvider(pctx.TranscriptionProvider, pctx.TranscriptionModel)
+	llmProvider, providerName, model, err := s.initLLMProvider(ctx, pctx.TranscriptionProvider, pctx.TranscriptionModel)
 	if err != nil {
 		return "", "", "", fmt.Errorf("init LLM provider: %w", err)
 	}
@@ -452,7 +452,17 @@ func (s *Service) detectPageWithModel(ctx context.Context, imagePath, segModel s
 		s.auditProviderCall(ctx, record)
 		return redactedErr
 	}
-	detector, err := s.registry.NewSegmentor(segModel)
+	registry := s.registry.ForWorker(ctx)
+	descriptor, _, _, err := registry.ResolveSegmentor(segModel)
+	if err != nil {
+		return nil, "", audit(err)
+	}
+	release, err := providerregistry.AcquireHostedRoute(ctx, descriptor.Endpoint)
+	if err != nil {
+		return nil, "", audit(err)
+	}
+	defer release()
+	detector, err := registry.NewSegmentor(segModel)
 	if err != nil {
 		return nil, "", audit(err)
 	}
@@ -558,7 +568,7 @@ func (s *Service) transcribeRegionFromPath(ctx context.Context, imagePath string
 	if maxX <= minX || maxY <= minY {
 		return "", fmt.Errorf("invalid bbox")
 	}
-	llmProvider, providerName, model, err := s.initLLMProvider(providerOverride, modelOverride)
+	llmProvider, providerName, model, err := s.initLLMProvider(ctx, providerOverride, modelOverride)
 	if err != nil {
 		return "", fmt.Errorf("failed to initialize LLM provider: %w", err)
 	}
@@ -576,7 +586,7 @@ func (s *Service) transcribeImageFile(ctx context.Context, imagePath, providerOv
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	llmProvider, providerName, model, err := s.initLLMProvider(providerOverride, modelOverride)
+	llmProvider, providerName, model, err := s.initLLMProvider(ctx, providerOverride, modelOverride)
 	if err != nil {
 		return "", fmt.Errorf("failed to initialize LLM provider: %w", err)
 	}
@@ -621,11 +631,20 @@ func (s *Service) extractTextWithRetry(
 	image providers.Image,
 	operation string,
 ) (string, error) {
-	descriptor, err := s.registry.ResolveProvider(providerName)
+	descriptor, err := s.registry.ForWorker(ctx).ResolveProvider(providerName)
 	if err != nil {
 		return "", err
 	}
+	endpoint := descriptor.EndpointForModel(providerConfig.Model)
+	release, err := providerregistry.AcquireHostedRoute(ctx, endpoint)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	retry := descriptor.Limits.Retry
+	if descriptor.ID == "ollama" && endpoint.Audience != "" {
+		retry.MaxAttempts = 1
+	}
 	if retry.MaxAttempts < 1 {
 		retry.MaxAttempts = 1
 	}
@@ -921,8 +940,8 @@ type TranscribedWord struct {
 }
 
 // initLLMProvider resolves a registered model and constructs its HTR client.
-func (s *Service) initLLMProvider(providerOverride, modelOverride string) (providers.Client, string, string, error) {
-	descriptor, err := s.registry.ResolveProvider(providerOverride)
+func (s *Service) initLLMProvider(ctx context.Context, providerOverride, modelOverride string) (providers.Client, string, string, error) {
+	descriptor, err := s.registry.ForWorker(ctx).ResolveProvider(providerOverride)
 	if err != nil {
 		return nil, "", "", err
 	}

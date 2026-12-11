@@ -1,5 +1,5 @@
 locals {
-  ocr_service_regions = [var.region]
+  ocr_service_regions = [local.lighton_region]
 
   ocr_config                      = try(yamldecode(file("${local.repo_root}/config/ocr.yaml")), {})
   kraken_config                   = try(local.ocr_config.kraken, {})
@@ -29,13 +29,13 @@ locals {
     "segmentor" = {
       route_type         = "generic-segmentation"
       route_key          = "segmentor"
-      service_name       = "scribe-segmentor-${local.ws_short}"
+      service_name       = "scribe-segmentor-${local.ws_short}-1"
       service_account_id = "ocr-seg-${local.ws_short}"
       container_name     = "segmentor"
       cpu                = "4000m"
       memory             = "8Gi"
       min_instances      = 0
-      max_instances      = 3
+      max_instances      = 1
       env = [
         { name = "KRAKEN_MODEL_DIR", value = "/models/kraken" },
         { name = "KRAKEN_SEGMENTATION_MODEL_ID", value = local.kraken_default_segmentation_key },
@@ -140,7 +140,7 @@ resource "google_cloud_run_v2_service_iam_member" "ocr_readiness_invoker" {
   for_each = local.ocr_readiness_services
 
   project  = var.project_id
-  location = var.region
+  location = local.lighton_region
   name     = each.value
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.ocr_readiness.email}"

@@ -86,8 +86,8 @@ transcription:
 
 processing:
   global_concurrency: 4
-  per_workspace_concurrency: 2
-  per_provider_concurrency: 2
+  per_workspace_concurrency: 3
+  per_provider_concurrency: 3
   max_page_enrichment_lines: ${PROCESSING_MAX_PAGE_ENRICHMENT_LINES:-50}
   external_request_retention: 720h
 

@@ -330,8 +330,8 @@ func TestLoadAppliesBoundedProcessingDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Processing.GlobalConcurrency != 4 || cfg.Processing.PerWorkspaceConcurrency != 2 || cfg.Processing.PerProviderConcurrency != 2 {
-		t.Fatalf("processing concurrency = %+v, want global=4 workspace=2 provider=2", cfg.Processing)
+	if cfg.Processing.GlobalConcurrency != 4 || cfg.Processing.PerWorkspaceConcurrency != 3 || cfg.Processing.PerProviderConcurrency != 3 {
+		t.Fatalf("processing concurrency = %+v, want global=4 workspace=3 provider=3", cfg.Processing)
 	}
 	if cfg.Processing.MaxPageEnrichmentLines != DefaultMaxPageEnrichmentLines {
 		t.Fatalf("max page enrichment lines = %d, want %d", cfg.Processing.MaxPageEnrichmentLines, DefaultMaxPageEnrichmentLines)

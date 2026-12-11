@@ -112,34 +112,8 @@ FROM (
     CAST(COUNT(*) OVER (PARTITION BY ii.item_id) AS UNSIGNED) AS image_count,
     ROW_NUMBER() OVER (PARTITION BY ii.item_id ORDER BY ii.sequence ASC, ii.id ASC) AS image_rank
   FROM item_images ii
-  JOIN (
-    SELECT i.id
-    FROM items i
-    WHERE i.workspace_id = sqlc.arg(workspace_id)
-      AND (
-        i.name LIKE sqlc.arg(filter_pattern) ESCAPE '!'
-        OR i.id LIKE sqlc.arg(filter_pattern) ESCAPE '!'
-        OR i.external_reference_id LIKE sqlc.arg(filter_pattern) ESCAPE '!'
-        OR CAST(i.source_type AS CHAR) LIKE CAST(sqlc.arg(filter_pattern) AS CHAR) ESCAPE '!'
-        OR JSON_SEARCH(CAST(i.metadata AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, 'one', CAST(sqlc.arg(filter_json_pattern) AS CHAR CHARACTER SET utf8mb4), '!') IS NOT NULL
-        OR EXISTS (
-          SELECT 1 FROM annotations a
-          JOIN item_images image ON image.id = a.item_image_id AND image.workspace_id = a.workspace_id
-          WHERE a.workspace_id = i.workspace_id AND image.item_id = i.id
-            AND JSON_SEARCH(CAST(a.payload AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, 'one', CAST(sqlc.arg(filter_json_pattern) AS CHAR CHARACTER SET utf8mb4), '!', '$.body.value', '$.body[*].value') IS NOT NULL
-        )
-      )
-      AND (
-        sqlc.narg(cursor_created_at) IS NULL
-        OR i.created_at < sqlc.narg(cursor_created_at)
-        OR (
-          i.created_at = sqlc.narg(cursor_created_at)
-          AND i.id < sqlc.arg(cursor_id)
-        )
-      )
-    ORDER BY i.created_at DESC, i.id DESC
-    LIMIT ?
-  ) page ON page.id = ii.item_id
+  WHERE ii.workspace_id = sqlc.arg(workspace_id)
+    AND ii.item_id IN (sqlc.slice(item_ids))
 ) ranked
 WHERE ranked.image_rank = 1
 ORDER BY ranked.item_id ASC;

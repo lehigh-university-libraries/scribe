@@ -35,6 +35,11 @@ func (h *Handler) recognizeKrakenJobPage(ctx context.Context, job *store.Transcr
 		return nil, err
 	}
 	defer cleanup()
+	release, err := providerregistry.AcquireHostedRoute(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	started := time.Now()
 	result, err := client.OCR(ctx, path, pctx.TranscriptionModel)
 	if h.providerCallAudits != nil {

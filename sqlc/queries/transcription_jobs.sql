@@ -95,12 +95,16 @@ WHERE tj.workspace_id = sqlc.arg(workspace_id)
   AND tj.status IN ('pending', 'running');
 
 -- name: CountWorkspaceTranscribedPages :one
--- A page is transcribed once its canonical AnnotationPage has at least one
--- annotation. The (workspace_id, item_image_id, id) primary key makes this an
--- index-only count.
-SELECT COUNT(DISTINCT item_image_id) AS transcribed_pages
-FROM annotations
-WHERE workspace_id = sqlc.arg(workspace_id);
+-- Probe the first indexed annotation for each page instead of counting distinct
+-- page IDs across every indexed annotation in the workspace.
+SELECT COUNT(*) AS transcribed_pages
+FROM annotation_pages page
+WHERE page.workspace_id = sqlc.arg(workspace_id)
+  AND (
+    SELECT 1 FROM annotations a
+    WHERE a.workspace_id = page.workspace_id AND a.item_image_id = page.item_image_id
+    LIMIT 1
+  ) IS NOT NULL;
 
 -- name: GetTranscriptionJobManual :one
 SELECT

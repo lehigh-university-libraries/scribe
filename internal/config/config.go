@@ -78,9 +78,10 @@ var proxyHostnameLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-
 
 // Config mirrors the YAML file shape.
 type Config struct {
-	ListenAddr    string `yaml:"listen_addr"`
-	PublicBaseURL string `yaml:"public_base_url"`
-	PDFExportURL  string `yaml:"pdf_export_url"`
+	HostedReplicas map[string][]string `yaml:"-"`
+	ListenAddr     string              `yaml:"listen_addr"`
+	PublicBaseURL  string              `yaml:"public_base_url"`
+	PDFExportURL   string              `yaml:"pdf_export_url"`
 
 	Server               ServerConfig          `yaml:"server"`
 	Auth                 AuthConfig            `yaml:"auth"`
@@ -427,6 +428,23 @@ func Load() (Config, error) {
 		cfg.Vault.Paths = VaultPaths{GoogleOAuth: prefix + "/google_oauth", OpenAI: prefix + "/openai", Gemini: prefix + "/gemini", Database: prefix + "/database/app", ProviderSecrets: prefix + "/provider-secrets/workspaces"}
 		cfg.Vault.Address, cfg.Vault.Token, cfg.Vault.GCPAuthRole = "", "", ""
 	}
+	if raw := os.Getenv("SCRIBE_HOSTED_REPLICAS_JSON"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg.HostedReplicas); err != nil {
+			return Config{}, fmt.Errorf("parse SCRIBE_HOSTED_REPLICAS_JSON: %w", err)
+		}
+		for base, replicas := range cfg.HostedReplicas {
+			if len(replicas) != 3 || validateServiceEndpoint("hosted replica", base, base) != nil {
+				return Config{}, fmt.Errorf("invalid SCRIBE_HOSTED_REPLICAS_JSON route")
+			}
+			seen := map[string]bool{}
+			for _, replica := range replicas {
+				if replica == "" || seen[replica] || validateServiceEndpoint("hosted replica", replica, replica) != nil {
+					return Config{}, fmt.Errorf("invalid SCRIBE_HOSTED_REPLICAS_JSON endpoint")
+				}
+				seen[replica] = true
+			}
+		}
+	}
 	var err error
 	cfg.LLM.Ollama.URL = strings.TrimSpace(cfg.LLM.Ollama.URL)
 	cfg.LLM.Ollama.Audience = strings.TrimSpace(cfg.LLM.Ollama.Audience)
@@ -522,10 +540,10 @@ func Load() (Config, error) {
 		cfg.Processing.GlobalConcurrency = 4
 	}
 	if cfg.Processing.PerWorkspaceConcurrency == 0 {
-		cfg.Processing.PerWorkspaceConcurrency = 2
+		cfg.Processing.PerWorkspaceConcurrency = 3
 	}
 	if cfg.Processing.PerProviderConcurrency == 0 {
-		cfg.Processing.PerProviderConcurrency = 2
+		cfg.Processing.PerProviderConcurrency = 3
 	}
 	if cfg.Processing.MaxPageEnrichmentLines == 0 {
 		cfg.Processing.MaxPageEnrichmentLines = DefaultMaxPageEnrichmentLines

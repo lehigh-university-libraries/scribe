@@ -257,6 +257,9 @@ func (h *Handler) StreamTranscriptionJob(
 // startup; it runs until ctx is cancelled.
 func (h *Handler) StartTranscriptionWorker(ctx context.Context) {
 	workerCount := transcriptionJobWorkerCount()
+	if h.transcriptionQueue == nil && len(config.Get().Config.HostedReplicas) > 0 {
+		workerCount = min(workerCount, 3)
+	}
 	if h.transcriptionQueue != nil {
 		slog.Info("Starting Pub/Sub transcription job worker", "workers", workerCount)
 		sem := make(chan struct{}, workerCount)
@@ -399,6 +402,7 @@ func (h *Handler) publishTranscriptionJob(ctx context.Context, jobID uint64) {
 }
 
 func (h *Handler) transcriptionWorkerLoop(ctx context.Context, workerID int) {
+	ctx = providerregistry.WithWorkerNumber(ctx, workerID)
 	slog.Info("Transcription job worker started", "worker_id", workerID)
 	for {
 		select {
@@ -885,7 +889,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	if !ok {
 		return fmt.Errorf("canonical annotation page items are not an array")
 	}
-	registry := providerregistry.New(config.Get().Config)
+	registry := providerregistry.New(config.Get().Config).ForWorker(ctx)
 	nativeKraken := pctx.TranscriptionProvider == "kraken"
 	if nativeKraken && checkpoint == "" {
 		pctx, err = normalizeContextForExecution(pctx, registry)
@@ -1054,6 +1058,9 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	}
 	group, workCtx := errgroup.WithContext(ctx)
 	concurrency := config.Get().Config.LLM.LineConcurrency()
+	if pctx.TranscriptionProvider == "lighton" || pctx.TranscriptionProvider == "chandra" {
+		concurrency = 1
+	}
 	group.SetLimit(concurrency)
 	for i, entry := range lines {
 		if restored[entry.id] {

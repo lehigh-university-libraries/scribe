@@ -126,14 +126,10 @@ type ItemPreview struct {
 }
 
 // ListItemPreviewsForItemsPage returns at most one image row per requested item.
-func (q *Queries) ListItemPreviewsForItemsPage(ctx context.Context, arg ListItemsPageParams) ([]ItemPreview, error) {
+func (q *Queries) ListItemPreviewsForItemsPage(ctx context.Context, workspaceID uint64, itemIDs []string) ([]ItemPreview, error) {
 	rows, err := q.ListItemPreviewsForItemsPageManual(ctx, ListItemPreviewsForItemsPageManualParams{
-		WorkspaceID:       arg.WorkspaceID,
-		FilterPattern:     arg.FilterPattern,
-		FilterJsonPattern: arg.FilterPattern,
-		CursorCreatedAt:   arg.CursorCreatedAt,
-		CursorID:          arg.CursorID,
-		Limit:             arg.PageLimit,
+		WorkspaceID: workspaceID,
+		ItemIds:     itemIDs,
 	})
 	if err != nil {
 		return nil, err

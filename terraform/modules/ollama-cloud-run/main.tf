@@ -29,15 +29,17 @@ resource "google_service_account" "service" {
 module "service" {
   source = "../cloud-run-service"
 
-  name          = local.service_name
-  project       = var.project_id
-  gsa           = google_service_account.service.email
-  min_instances = var.min_instances
-  max_instances = var.max_instances
-  skipNeg       = var.skip_neg
-  regions       = var.regions
-  invokers      = var.invokers
-  addl_env_vars = [{ name = "OLLAMA_CONTEXT_LENGTH", value = "16384" }]
+  name                             = local.service_name
+  project                          = var.project_id
+  gsa                              = google_service_account.service.email
+  min_instances                    = var.min_instances
+  max_instances                    = 1
+  max_instance_request_concurrency = 1
+  timeout_seconds                  = 300
+  skipNeg                          = var.skip_neg
+  regions                          = var.regions
+  invokers                         = var.invokers
+  addl_env_vars                    = [{ name = "OLLAMA_CONTEXT_LENGTH", value = "16384" }, { name = "OLLAMA_NUM_PARALLEL", value = "1" }]
 
   containers = tolist([
     {

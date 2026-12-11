@@ -235,13 +235,11 @@ func (s *ItemStore) ListPage(ctx context.Context, workspaceID uint64, pageSize u
 
 	previews := []db.ItemPreview{}
 	if len(rows) > 0 {
-		previews, err = queries.ListItemPreviewsForItemsPage(ctx, db.ListItemsPageParams{
-			WorkspaceID:     workspaceID,
-			FilterPattern:   filterPattern,
-			CursorCreatedAt: cursorCreatedAt,
-			CursorID:        cursorID,
-			PageLimit:       int32(len(rows)), // #nosec G115 -- len(rows) is bounded by MaxItemPageSize.
-		})
+		itemIDs := make([]string, 0, len(rows))
+		for _, row := range rows {
+			itemIDs = append(itemIDs, row.ID)
+		}
+		previews, err = queries.ListItemPreviewsForItemsPage(ctx, workspaceID, itemIDs)
 		if err != nil {
 			return ItemPage{}, fmt.Errorf("list item previews: %w", err)
 		}

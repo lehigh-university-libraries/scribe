@@ -108,7 +108,7 @@ override_resource {
 }
 override_module {
   target  = module.kraken["segmentor"].module.service
-  outputs = { urls = { us-east5 = "https://segmentor-example.us-east5.run.app" } }
+  outputs = { urls = { us-east4 = "https://segmentor-example.us-east4.run.app" } }
 }
 override_module {
   target  = module.ollama_services["glm-ocr:bf16"].module.service

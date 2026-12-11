@@ -6,7 +6,7 @@ locals {
   shared_ollama_services_enabled = terraform.workspace == "prod" && length(local.ollama_models) > 0
   ollama_preview_iam_enabled     = terraform.workspace != "prod" && length(local.ollama_models) > 0
   ollama_cloud_run               = try(local.ocr_config.ollama.cloud_run, {})
-  ollama_regions                 = try(local.ollama_cloud_run.regions, ["us-east4"])
+  ollama_regions                 = [local.lighton_region]
   ollama_memory                  = try(local.ollama_cloud_run.memory, "16Gi")
   ollama_cpu                     = try(local.ollama_cloud_run.cpu, "4000m")
   ollama_gpu_count               = try(local.ollama_cloud_run.gpu_count, 1)
@@ -42,7 +42,7 @@ locals {
     "${triple[0]}|${triple[1]}|${triple[2]}" => {
       region  = triple[1]
       gsa     = triple[2]
-      service = local.ollama_service_names[triple[0]]
+      service = "${local.ollama_service_names[triple[0]]}-1"
     }
   } : {}
 
@@ -64,7 +64,7 @@ locals {
     "${triple[0]}|${triple[1]}|${triple[2]}" => {
       region  = triple[1]
       gsa     = triple[2]
-      service = local.ollama_service_names[triple[0]]
+      service = "${local.ollama_service_names[triple[0]]}-1"
     }
   }
 }
@@ -98,7 +98,7 @@ module "ollama_services" {
 
   project_id    = var.project_id
   model         = each.value
-  name          = local.ollama_service_names[each.value]
+  name          = "${local.ollama_service_names[each.value]}-1"
   regions       = local.ollama_regions
   image         = local.ocr_images["ollama/${each.value}"]
   memory        = local.ollama_memory
@@ -152,7 +152,7 @@ resource "google_cloud_run_v2_service_iam_member" "ollama_readiness_invoker" {
 
   project  = var.project_id
   location = each.value
-  name     = local.ollama_service_names[local.default_ollama_model]
+  name     = "${local.ollama_service_names[local.default_ollama_model]}-1"
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.ocr_readiness.email}"
 

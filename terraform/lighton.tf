@@ -9,9 +9,9 @@ locals {
 # Like Ollama, this GPU service is prod-owned and shared with explicitly
 # authorized runtime identities. The dev external OCR identity is excluded.
 resource "google_cloud_run_v2_service" "lighton" {
-  count    = local.is_prod_workspace ? 1 : 0
+  count    = local.is_prod_workspace ? 3 : 0
   project  = var.project_id
-  name     = local.lighton_service_name
+  name     = "${local.lighton_service_name}-${count.index + 1}"
   location = local.lighton_region
   ingress  = "INGRESS_TRAFFIC_ALL"
 
@@ -58,12 +58,12 @@ resource "google_cloud_run_v2_service" "lighton" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "lighton_invoker" {
-  for_each = toset(local.ollama_invoker_gsas)
+  for_each = { for pair in setproduct(["1", "2", "3"], local.ollama_invoker_gsas) : "${pair[0]}|${pair[1]}" => { replica = pair[0], gsa = pair[1] } }
   project  = var.project_id
   location = local.lighton_region
-  name     = local.lighton_service_name
+  name     = "${local.lighton_service_name}-${each.value.replica}"
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${each.value}"
+  member   = "serviceAccount:${each.value.gsa}"
   depends_on = [
     google_cloud_run_v2_service.lighton,
     google_service_account.app,
@@ -78,5 +78,6 @@ output "lighton_service" {
     primary_url = local.lighton_url
     audience    = local.lighton_url
     model       = "lightonocr3-4b-bf16"
+    replicas    = local.lighton_replica_urls
   }
 }

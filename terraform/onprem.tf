@@ -115,6 +115,7 @@ output "onprem_environment" {
     PUBLIC_BASE_URL                   = var.onprem_public_base_url
     TRIPLET_PUBLIC_BASE_URL           = var.onprem_public_base_url
     TRIPLET_PRESENTATION_BASE         = "${var.onprem_public_base_url}/presentation/v3"
+    SCRIBE_HOSTED_REPLICAS_JSON       = jsonencode(local.hosted_replica_routes)
     LIGHTON_URL                       = local.lighton_url
     LIGHTON_AUDIENCE                  = local.lighton_url
     OLLAMA_URL                        = local.default_ollama_url
