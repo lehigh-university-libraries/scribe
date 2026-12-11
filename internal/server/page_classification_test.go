@@ -20,8 +20,8 @@ func TestRecommendedClassificationContext(t *testing.T) {
 		{"manuscript", "multi_column", "lat", "eng", "Letters + Gemini Pro"},
 		{"manuscript", "multi_column", "eng", "LAT", "Medieval manuscripts + LightOnOCR"},
 		{"manuscript", "multi_column", "unknown", "", "Letters + Gemini Pro"},
-		{"printed", "simple", "lat", "", ""},
-		{"printed", "multi_column", "eng", "", "Newspapers + GLM-OCR"},
+		{"printed", "simple", "eng", "", "Printed text + Tesseract"},
+		{"printed", "multi_column", "eng", "", "Printed text + Tesseract"},
 		{"unknown", "multi_column", "unknown", "", ""},
 	} {
 		page := classification.Page{Material: tc.material, Layout: tc.layout, Language: tc.guess}

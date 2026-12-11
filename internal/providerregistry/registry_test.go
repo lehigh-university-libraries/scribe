@@ -53,10 +53,9 @@ func TestRegistryOwnsProviderDefaultsFactoriesAndCapabilities(t *testing.T) {
 		}
 	}
 
-	for _, retired := range []string{"tesseract"} {
-		if _, ok := registry.Provider(retired); ok {
-			t.Fatalf("retired transcription provider %q is installed", retired)
-		}
+	tesseract, ok := registry.Provider("tesseract")
+	if !ok || tesseract.Execution != ExecutionTesseract || tesseract.DefaultModel() != "auto" || tesseract.Credentials.Required() {
+		t.Fatalf("Tesseract descriptor = %#v", tesseract)
 	}
 }
 

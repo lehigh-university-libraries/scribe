@@ -82,7 +82,12 @@ text; Scribe retains the canonical geometry, hierarchy, language and extension
 properties. The same path serves whole-page enrichment. A request to enrich a
 single selected line still sends its crop. Mistral uses structured document
 annotations. Chandra and LightOn transcribe each line crop separately; LightOn
-uses image-only transcription with deterministic decoding. Native Kraken retains
+uses image-only transcription with deterministic decoding. In automatic mode,
+printed pages without a matching workspace rule use the **Printed text + Tesseract**
+context. Tesseract performs layout detection and OCR locally in one CPU pass
+with the installed language pack selected from the classifier’s ISO 639-3
+code. Unknown, mixed, and unavailable languages fall back to English.
+Classification still runs before selecting the context. Native Kraken retains
 its full-page OCR path.
 
 LightOn figure elements and their generated descriptions are removed from each
