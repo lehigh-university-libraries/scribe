@@ -890,8 +890,8 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		return fmt.Errorf("canonical annotation page items are not an array")
 	}
 	registry := providerregistry.New(config.Get().Config).ForWorker(ctx)
-	nativeKraken := pctx.TranscriptionProvider == "kraken"
-	if nativeKraken && checkpoint == "" {
+	nativeOCR := pctx.TranscriptionProvider == "kraken" || pctx.TranscriptionProvider == "tesseract"
+	if nativeOCR && checkpoint == "" {
 		pctx, err = normalizeContextForExecution(pctx, registry)
 		if err != nil {
 			return permanentTranscriptionFailure("transcription context snapshot is invalid")
@@ -900,7 +900,13 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		if err != nil {
 			return err
 		}
-		recognized, recognitionErr := h.recognizeKrakenJobPage(ctx, job, pctx, img, registry)
+		var recognized []any
+		var recognitionErr error
+		if pctx.TranscriptionProvider == "tesseract" {
+			recognized, recognitionErr = h.recognizeTesseractJobPage(ctx, job, pctx, img)
+		} else {
+			recognized, recognitionErr = h.recognizeKrakenJobPage(ctx, job, pctx, img, registry)
+		}
 		release()
 		if recognitionErr != nil {
 			return recognitionErr
@@ -912,7 +918,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			return permanentTranscriptionFailure("recognition produced invalid annotations")
 		}
 	}
-	if !nativeKraken && !containsLineAnnotation(pageItems) {
+	if !nativeOCR && !containsLineAnnotation(pageItems) {
 		releaseSegmentation, acquireErr := h.processingLimiter.Acquire(ctx, workspaceID, processingLimitSegmentor(pctx))
 		if acquireErr != nil {
 			return fmt.Errorf("acquire segmentation processing capacity: %w", acquireErr)
@@ -959,7 +965,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		}
 	}
 
-	if nativeKraken {
+	if nativeOCR {
 		for _, line := range lines {
 			restored[line.id] = true
 		}
@@ -1169,7 +1175,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	// Explicitly unreadable lines retain their complete canonical subtree.
 	// Reconcile word children only beneath lines that this attempt successfully
 	// transcribed, so failed-line text and word provenance remain unchanged.
-	if !nativeKraken {
+	if !nativeOCR {
 		pageItems = reconcileTranscribedLineWords(pageItems, successfulLineIDs)
 	}
 	pageDocument["items"] = pageItems
