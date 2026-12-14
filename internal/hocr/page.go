@@ -48,6 +48,15 @@ var (
 
 // PageLineTexts validates every assignment before callers apply any result.
 func PageLineTexts(response string, count int) ([]PageLineText, error) {
+	return decodePageLines(response, count, false)
+}
+
+// GLMPageLineTexts keeps only unambiguous assignments to known line boxes.
+func GLMPageLineTexts(response string, count int) ([]PageLineText, error) {
+	return decodePageLines(response, count, true)
+}
+
+func decodePageLines(response string, count int, partial bool) ([]PageLineText, error) {
 	response = strings.TrimSpace(response)
 	if strings.HasPrefix(response, "```") && strings.HasSuffix(response, "```") {
 		start := strings.IndexByte(response, '\n')
@@ -65,6 +74,29 @@ func PageLineTexts(response string, count int) ([]PageLineText, error) {
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return nil, ErrPageResponseJSON
+	}
+	if partial {
+		byID := make(map[int]*string, count)
+		for _, line := range result.Lines {
+			if line.ID < 1 || line.ID > count {
+				continue
+			}
+			if _, duplicate := byID[line.ID]; duplicate {
+				byID[line.ID] = nil
+				continue
+			}
+			byID[line.ID] = line.Text
+		}
+		lines := make([]PageLineText, 0, count)
+		for id := 1; id <= count; id++ {
+			if text := byID[id]; text != nil {
+				lines = append(lines, PageLineText{ID: id, Text: text})
+			}
+		}
+		if len(lines) == 0 {
+			return nil, ErrPageResponseCount
+		}
+		return lines, nil
 	}
 	if len(result.Lines) != count {
 		return nil, ErrPageResponseCount

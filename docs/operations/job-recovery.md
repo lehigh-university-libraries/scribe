@@ -114,8 +114,11 @@ LightOn send one crop per line inside the job loop). Successful assignments stil
 revision fence. Recovery excludes completed checkpoint IDs from its next page
 request; it sends the full image for context but cannot overwrite those restored
 line texts. Provider transport retries remain bounded by the existing policy.
-Malformed or incomplete line assignments fail without an automatic crop fallback
-(GLM-OCR retries once as smaller chunks);
-explicitly empty assignments preserve their original line subtrees. If the worker
+GLM-OCR keeps text for known, unique line IDs even when the count differs.
+Missing or ambiguous assignments preserve the existing lines. Malformed JSON
+or a response with no usable IDs triggers smaller crops for a full page.
+Valid crops survive a malformed sibling crop. Other structured providers
+require complete assignments. Explicitly empty assignments preserve their
+original line subtrees. If the worker
 dies after the provider has responded but before checkpoints are written, pending
 assignments can be billed again on recovery.

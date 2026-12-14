@@ -42,7 +42,7 @@ func TestPageTranscriptionAssignmentsPreserveCanonicalGeometryAndMetadata(t *tes
 	if !strings.Contains(prompt, `"xywh":[0,30,100,20]`) || strings.Contains(prompt, "old first") || strings.Contains(prompt, "https://example.org/old-body") {
 		t.Fatalf("unexpected prompt: %s", prompt)
 	}
-	result, err := pageLineAssignments(`{"lines":[{"id":2,"text":"second [?]"},{"id":1,"text":"café ſ"}]}`, items)
+	result, err := pageLineAssignments(`{"lines":[{"id":2,"text":"second [?]"},{"id":1,"text":"café ſ"}]}`, items, hocr.PageLineTexts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +75,13 @@ func TestPageTranscriptionRejectsMalformedAssignments(t *testing.T) {
 		`{"lines":[{"id":1,"text":"one"},{"id":2,"text":"two"}]} {}`,
 		`{"lines":[{"id":1,"text":"truncated`,
 	} {
-		result, err := pageLineAssignments(response, items)
+		result, err := pageLineAssignments(response, items, hocr.PageLineTexts)
 		var permanent permanentTranscriptionError
 		if result != nil || !errors.As(err, &permanent) {
 			t.Fatalf("accepted invalid response %q: %v", response, err)
 		}
 	}
-	result, err := pageLineAssignments("```json\n"+`{"lines":[{"id":1,"text":"one"},{"id":2,"text":""}]}`+"\n```", items)
+	result, err := pageLineAssignments("```json\n"+`{"lines":[{"id":1,"text":"one"},{"id":2,"text":""}]}`+"\n```", items, hocr.PageLineTexts)
 	if err != nil || result["line-a"] == "" || result["line-b"] != "" {
 		t.Fatalf("explicit empty line: %+v, %v", result, err)
 	}
@@ -95,7 +95,7 @@ func TestPageTranscriptionFailureCategoriesAreSafe(t *testing.T) {
 		{`{"lines":[{"id":1,"text":"private"},{"id":1,"text":"private"}]}`, "page transcription returned invalid or duplicate line ids"},
 		{`{"lines":[{"id":1,"text":"private"},{"id":2}]}`, "page transcription omitted line text"},
 	} {
-		_, err := pageLineAssignments(tc.response, items)
+		_, err := pageLineAssignments(tc.response, items, hocr.PageLineTexts)
 		if got := store.SafeTranscriptionFailureMessage(err); got != tc.want {
 			t.Errorf("safe error = %q, want %q", got, tc.want)
 		}
@@ -389,5 +389,45 @@ func TestGLMPageTranscriptionUsesBoundedCrops(t *testing.T) {
 				t.Fatalf("last line assignment = %q", result[last])
 			}
 		})
+	}
+}
+
+func TestGLMPartialAssignmentsKeepOriginalIDs(t *testing.T) {
+	img, items := pageTranscriptionFixture()
+	for _, response := range []string{
+		`{"lines":[{"id":2,"text":"second"}]}`,
+		`{"lines":[{"id":2,"text":"second"},{"id":3,"text":"extra"}]}`,
+		`{"lines":[{"id":1,"text":"x"},{"id":2,"text":"second"},{"id":1,"text":"y"}]}`,
+	} {
+		ocr := &checkpointOCR{transcribe: func(_ context.Context, call int) (string, error) {
+			if call != 1 {
+				t.Fatal("unexpected crop retry")
+			}
+			return response, nil
+		}}
+		h := &Handler{ocr: ocr, imageRegionFetcher: func(context.Context, string, int, int, int, int) (string, func(), error) {
+			return "fixture", func() {}, nil
+		}}
+		result, err := h.transcribePageLines(context.Background(), img, store.Context{TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16"}, items, 3, nil)
+		if err != nil || len(result) != 1 || !strings.Contains(result["line-b"], `"value":"second"`) {
+			t.Fatalf("assignments=%v err=%v", result, err)
+		}
+	}
+}
+
+func TestGLMRetainsValidCropAfterMalformedCrop(t *testing.T) {
+	img, items := pageTranscriptionFixture()
+	ocr := &checkpointOCR{transcribe: func(_ context.Context, call int) (string, error) {
+		if call < 3 {
+			return `{"lines":[`, nil
+		}
+		return `{"lines":[{"id":1,"text":"second"}]}`, nil
+	}}
+	h := &Handler{ocr: ocr, imageRegionFetcher: func(context.Context, string, int, int, int, int) (string, func(), error) {
+		return "fixture", func() {}, nil
+	}}
+	result, err := h.transcribePageLines(context.Background(), img, store.Context{TranscriptionProvider: "ollama", TranscriptionModel: "glm-ocr:bf16"}, items, 3, nil)
+	if err != nil || len(result) != 1 || !strings.Contains(result["line-b"], `"value":"second"`) {
+		t.Fatalf("assignments=%v err=%v", result, err)
 	}
 }
