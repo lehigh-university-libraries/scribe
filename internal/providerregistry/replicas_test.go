@@ -9,11 +9,11 @@ import (
 )
 
 func TestHostedReplicaRouting(t *testing.T) {
-	replicas := []string{"https://ocr-1.example", "https://ocr-2.example", "https://ocr-3.example"}
+	replicas := []config.ModelEndpoint{{URL: "https://onprem.example"}, {URL: "https://onprem.example"}, {URL: "https://ocr-3.example", Audience: "https://ocr-3.example"}}
 	var cfg config.Config
-	cfg.LLM.Ollama.URL, cfg.LLM.Ollama.Audience = replicas[0], replicas[0]
-	cfg.Segmentation.URL, cfg.Segmentation.Audience = replicas[0], replicas[0]
-	cfg.HostedReplicas = map[string][]string{replicas[0]: replicas}
+	cfg.LLM.Ollama.URL, cfg.LLM.Ollama.Audience = replicas[2].URL, replicas[2].Audience
+	cfg.Segmentation.URL, cfg.Segmentation.Audience = replicas[2].URL, replicas[2].Audience
+	cfg.HostedReplicas = map[string][]config.ModelEndpoint{replicas[2].URL: replicas}
 	registry := New(cfg)
 	for i, want := range replicas {
 		r := registry.ForWorker(WithWorkerNumber(context.Background(), i+1))
@@ -23,8 +23,8 @@ func TestHostedReplicaRouting(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, endpoint := range []EndpointPolicy{provider.EndpointForModel(provider.DefaultModel()), segmentor.Endpoint} {
-			if endpoint.URL != want || endpoint.Audience != want {
-				t.Fatalf("worker %d has endpoint %+v, want %s", i+1, endpoint, want)
+			if endpoint.URL != want.URL || endpoint.Audience != want.Audience {
+				t.Fatalf("worker %d has endpoint %+v, want %+v", i+1, endpoint, want)
 			}
 		}
 	}

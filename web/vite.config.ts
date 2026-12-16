@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import type { ClientRequest, IncomingHttpHeaders } from "node:http";
@@ -32,6 +33,8 @@ export function stripPublicPresentationResponseCredentials(
 }
 
 const chunkBudgets = [
+  // PDF.js is loaded only when the selection contains a PDF.
+  { prefix: "pdf-pages-", bytes: 460_000 },
   { prefix: "mirador-", bytes: 1_900_000 },
   { prefix: "mui-", bytes: 900_000 },
   { prefix: "react-vendor-", bytes: 250_000 }
@@ -55,8 +58,29 @@ function enforceBundleBudgets(): Plugin {
   };
 }
 
+// PDF.js resolves auxiliary resources by their original names at render time.
+function pdfResources(): Plugin {
+  return {
+    name: "scribe-pdf-resources",
+    apply: "build",
+    generateBundle() {
+      for (const directory of ["cmaps", "standard_fonts", "wasm"]) {
+        const source = path.resolve(__dirname, "node_modules/pdfjs-dist", directory);
+        for (const name of readdirSync(source)) {
+          if (directory === "wasm" && !name.endsWith("_nowasm_fallback.js") && !name.startsWith("LICENSE")) continue;
+          this.emitFile({
+            type: "asset",
+            fileName: `pdfjs/${directory}/${name}`,
+            source: readFileSync(path.join(source, name)),
+          });
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), enforceBundleBudgets()],
+  plugins: [react(), pdfResources(), enforceBundleBudgets()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

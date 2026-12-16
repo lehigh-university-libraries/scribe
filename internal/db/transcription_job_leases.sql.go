@@ -484,7 +484,7 @@ func (q *Queries) ListRecoverableTranscriptionJobIDs(ctx context.Context, cutoff
 }
 
 const lockActiveTranscriptionJobLeaseManual = `-- name: LockActiveTranscriptionJobLeaseManual :one
-SELECT id
+SELECT workspace_id, item_image_id
 FROM transcription_jobs
 WHERE id = ?
   AND attempt_count = ?
@@ -503,16 +503,21 @@ type LockActiveTranscriptionJobLeaseManualParams struct {
 	LeaseToken    sql.NullString `json:"lease_token"`
 }
 
-func (q *Queries) LockActiveTranscriptionJobLeaseManual(ctx context.Context, arg LockActiveTranscriptionJobLeaseManualParams) (uint64, error) {
+type LockActiveTranscriptionJobLeaseManualRow struct {
+	WorkspaceID uint64 `json:"workspace_id"`
+	ItemImageID uint64 `json:"item_image_id"`
+}
+
+func (q *Queries) LockActiveTranscriptionJobLeaseManual(ctx context.Context, arg LockActiveTranscriptionJobLeaseManualParams) (LockActiveTranscriptionJobLeaseManualRow, error) {
 	row := q.db.QueryRowContext(ctx, lockActiveTranscriptionJobLeaseManual,
 		arg.ID,
 		arg.AttemptNumber,
 		arg.InputRevision,
 		arg.LeaseToken,
 	)
-	var id uint64
-	err := row.Scan(&id)
-	return id, err
+	var i LockActiveTranscriptionJobLeaseManualRow
+	err := row.Scan(&i.WorkspaceID, &i.ItemImageID)
+	return i, err
 }
 
 const markTranscriptionJobLeasedManual = `-- name: MarkTranscriptionJobLeasedManual :execresult

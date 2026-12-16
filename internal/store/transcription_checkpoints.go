@@ -18,7 +18,7 @@ func (s *TranscriptionJobStore) PinAutomaticContext(ctx context.Context, fence T
 	if err != nil {
 		return pinned, err
 	}
-	err = s.withCheckpointLease(ctx, fence, func(q *db.Queries) error {
+	err = s.withCheckpointLease(ctx, fence, 0, func(q *db.Queries, _ db.LockActiveTranscriptionJobLeaseManualRow) error {
 		var err error
 		pinned, _, err = lockContextSnapshotForWorkspace(ctx, q, contextID, workspaceID, imageID)
 		if err != nil {
@@ -75,7 +75,7 @@ func (s *TranscriptionJobStore) Checkpoint(ctx context.Context, fence Transcript
 	return value.String, err
 }
 
-func (s *TranscriptionJobStore) withCheckpointLease(ctx context.Context, fence TranscriptionAttemptFence, operation func(*db.Queries) error) error {
+func (s *TranscriptionJobStore) withCheckpointLease(ctx context.Context, fence TranscriptionAttemptFence, deliveryWorkspaceID uint64, operation func(*db.Queries, db.LockActiveTranscriptionJobLeaseManualRow) error) error {
 	attempt, err := transcriptionAttemptNumberToDB(fence)
 	if err != nil {
 		return err
@@ -86,35 +86,51 @@ func (s *TranscriptionJobStore) withCheckpointLease(ctx context.Context, fence T
 	}
 	defer func() { _ = tx.Rollback() }()
 	queries := s.q.WithTx(tx)
-	if _, err := queries.LockActiveTranscriptionJobLeaseManual(ctx, db.LockActiveTranscriptionJobLeaseManualParams{
+	if deliveryWorkspaceID != 0 {
+		// Lock workspace before job. A shared lock excludes subscription changes
+		// while allowing other progress writers and quota checks to proceed.
+		if _, err := queries.LockWorkspaceForUseManual(ctx, deliveryWorkspaceID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrTranscriptionJobFence
+			}
+			return fmt.Errorf("lock task delivery workspace: %w", err)
+		}
+	}
+	lease, err := queries.LockActiveTranscriptionJobLeaseManual(ctx, db.LockActiveTranscriptionJobLeaseManualParams{
 		ID: fence.JobID, AttemptNumber: attempt, InputRevision: fence.InputRevision, LeaseToken: nullableString(fence.LeaseToken),
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrTranscriptionJobFence
 		}
 		return err
 	}
-	if err := operation(queries); err != nil {
+	if deliveryWorkspaceID != 0 && lease.WorkspaceID != deliveryWorkspaceID {
+		return ErrTranscriptionJobFence
+	}
+	if err := operation(queries, lease); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 func (s *TranscriptionJobStore) SaveCheckpoint(ctx context.Context, fence TranscriptionAttemptFence, lineID, payload string) error {
-	return s.withCheckpointLease(ctx, fence, func(q *db.Queries) error {
+	return s.withCheckpointLease(ctx, fence, 0, func(q *db.Queries, _ db.LockActiveTranscriptionJobLeaseManualRow) error {
 		return q.SaveTranscriptionCheckpoint(ctx, db.SaveTranscriptionCheckpointParams{JobID: fence.JobID, LineID: []byte(lineID), Payload: payload})
 	})
 }
 
 func (s *TranscriptionJobStore) ClearCheckpoints(ctx context.Context, fence TranscriptionAttemptFence) error {
-	return s.withCheckpointLease(ctx, fence, func(q *db.Queries) error { return q.DeleteTranscriptionCheckpoints(ctx, fence.JobID) })
+	return s.withCheckpointLease(ctx, fence, 0, func(q *db.Queries, _ db.LockActiveTranscriptionJobLeaseManualRow) error {
+		return q.DeleteTranscriptionCheckpoints(ctx, fence.JobID)
+	})
 }
 
 // LineCheckpoints reads results only for an active fenced attempt, never as
 // part of job status or queue polling.
 func (s *TranscriptionJobStore) LineCheckpoints(ctx context.Context, fence TranscriptionAttemptFence) (map[string]string, error) {
 	var results map[string]string
-	err := s.withCheckpointLease(ctx, fence, func(q *db.Queries) error {
+	err := s.withCheckpointLease(ctx, fence, 0, func(q *db.Queries, _ db.LockActiveTranscriptionJobLeaseManualRow) error {
 		rows, err := q.ListTranscriptionLineCheckpoints(ctx, fence.JobID)
 		if err != nil {
 			return err
@@ -126,4 +142,38 @@ func (s *TranscriptionJobStore) LineCheckpoints(ctx context.Context, fence Trans
 		return nil
 	})
 	return results, err
+}
+
+// SavePageProgress commits one bounded group of already recognized lines.
+// Keep individual checkpoint rows for recovery and preserve event order.
+// The shared workspace lock precedes the job lock, matching external request completion.
+func (s *TranscriptionJobStore) SavePageProgress(ctx context.Context, fence TranscriptionAttemptFence, workspaceID uint64, results map[string]string, events []EventOutboxRecord, completed, failed int, last string) error {
+	if workspaceID == 0 {
+		return ErrTranscriptionJobFence
+	}
+	return s.withCheckpointLease(ctx, fence, workspaceID, func(q *db.Queries, lease db.LockActiveTranscriptionJobLeaseManualRow) error {
+		for id, payload := range results {
+			if id == "" {
+				return errors.New("missing line checkpoint ID")
+			}
+			if err := q.SaveTranscriptionCheckpoint(ctx, db.SaveTranscriptionCheckpointParams{JobID: fence.JobID, LineID: []byte(id), Payload: payload}); err != nil {
+				return err
+			}
+		}
+		ids := make([]string, 0, len(events))
+		for _, event := range events {
+			imageID, ok := itemImageIDFromSubject(event.Subject)
+			if !ok || imageID != lease.ItemImageID {
+				return errors.New("task event does not match leased image")
+			}
+			if err := q.InsertEventOutbox(ctx, event.EventID, event.EventType, nullableUint64(lease.WorkspaceID), nullableString(event.Subject), event.BodyJSON); err != nil {
+				return err
+			}
+			ids = append(ids, event.EventID)
+		}
+		if err := q.InsertTaskWebhookDeliveries(ctx, ids); err != nil {
+			return err
+		}
+		return updateTranscriptionProgress(ctx, q, fence, completed, failed, "", "", last)
+	})
 }

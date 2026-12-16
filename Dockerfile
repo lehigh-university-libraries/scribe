@@ -35,6 +35,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-rewrite-iiif-origin ./cmd/rewrite-iiif-origin \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-cloudsql ./cmd/cloudsql \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-readiness ./cmd/readiness \
+    && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-onprem-env ./cmd/onprem-env \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-pdf-export ./cmd/pdf-export
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
@@ -141,6 +142,7 @@ COPY --from=builder /out/scribe-migrate /app/scribe-migrate
 COPY --from=builder /out/scribe-rewrite-iiif-origin /app/scribe-rewrite-iiif-origin
 COPY --from=builder /out/scribe-cloudsql /app/scribe-cloudsql
 COPY --from=builder /out/scribe-readiness /app/scribe-readiness
+COPY --from=builder /out/scribe-onprem-env /app/scribe-onprem-env
 COPY --from=cloudsql /cloud-sql-proxy /cloud-sql-proxy
 COPY --from=builder /out/scribe-pdf-export /app/scribe-pdf-export
 COPY --from=scyllaridae /app/scyllaridae /app/scyllaridae

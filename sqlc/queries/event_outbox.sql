@@ -165,3 +165,17 @@ WHERE id > sqlc.arg(after_id)
   AND workspace_id = sqlc.arg(workspace_id)
 ORDER BY id ASC
 LIMIT ?;
+
+-- name: InsertTaskWebhookDeliveries :exec
+INSERT IGNORE INTO webhook_deliveries (
+  event_id,
+  subscription_id,
+  status
+) SELECT
+  eo.event_id,
+  subscription.id,
+  'pending'
+FROM event_outbox eo
+JOIN webhook_subscriptions subscription
+  ON subscription.workspace_id = eo.workspace_id
+WHERE eo.event_id IN (sqlc.slice(event_ids));

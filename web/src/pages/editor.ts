@@ -1429,7 +1429,8 @@ export async function renderEditor(app: HTMLElement): Promise<void> {
     }
 
     if (job.lastResultAnnotationJson && overlayReady) {
-      const resultKey = `${job.id.toString()}:${attemptNumber}:${job.updatedAt ?? ""}:${processedSegments}/${job.totalSegments}`;
+      // Starting or failing another line changes updatedAt but retains the last success.
+      const resultKey = `${job.id.toString()}:${attemptNumber}:${job.completedSegments}`;
       if (resultKey !== lastResultKey) {
         lastResultKey = resultKey;
         try {

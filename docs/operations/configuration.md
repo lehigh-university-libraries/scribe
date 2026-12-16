@@ -290,7 +290,12 @@ enrichment is rejected before any provider call when it exceeds
 `max_page_enrichment_lines` (default `500`, hard ceiling `500`). Durable jobs
 likewise reject a segmented page before credential lookup or provider work when
 it exceeds `transcription.max_segments_per_job` (default `500`, hard ceiling
-`500`). Background jobs use only workspace-scoped provider credentials; a
+`500`). That ceiling bounds provider calls, so it does not apply to the
+on-host recognizers: Tesseract and Kraken pages may contain up to 3,000 lines,
+enough for dense multi-column newspaper print, and canonical page admission
+(10,000 annotations, 8 MiB) still bounds lines plus words. Tesseract's
+timeout scales with page area (15 s per megapixel, between 2 and 10 minutes).
+Background jobs use only workspace-scoped provider credentials; a
 workspace member cannot cause a job to spend another member's user-scoped key.
 Waiting is cancellable,
 and a request never holds one quota while waiting for another, so a busy tenant

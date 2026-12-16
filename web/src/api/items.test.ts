@@ -243,6 +243,29 @@ describe("uploadItemImages", () => {
     ], { status: UploadBatchStatus.CANCELED }) });
   });
 
+  it("expands PDFs in selection order before declaring a mixed upload batch", async () => {
+    vi.doMock("./pdf-pages", () => ({
+      renderPDFPages: async (_file: File, remaining: number, _signal: AbortSignal | undefined,
+        onPage: (page: number, total: number) => void, add: (page: File) => void) => {
+        expect(remaining).toBe(998);
+        onPage(1, 1);
+        add(new File(["rendered"], "book-0001.jpg", { type: "image/jpeg" }));
+      },
+    }));
+    try {
+      const [first, last] = files();
+      const progress = vi.fn();
+      apiClient.startUploadBatch.mockRejectedValueOnce(new Error("stop after declaration"));
+      await expect(uploadItemImages([first, new File(["pdf"], "book.PDF"), last], { onProgress: progress }))
+        .rejects.toThrow("stop after declaration");
+      expect(progress).toHaveBeenCalledWith(expect.objectContaining({ status: "rendering", total: 1 }));
+      expect(apiClient.startUploadBatch.mock.calls[0][0].files.map((file: {filename: string}) => file.filename))
+        .toEqual(["page-1.png", "book-0001.jpg", "page-2.png"]);
+    } finally {
+      vi.doUnmock("./pdf-pages");
+    }
+  });
+
   it("resumes from durable server progress without re-uploading completed files", async () => {
     const progress = vi.fn<(progress: UploadBatchProgress) => void>();
     apiClient.uploadItemImage

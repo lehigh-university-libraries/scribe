@@ -81,8 +81,11 @@ existing line IDs and pixel boxes. The response contains only line IDs and
 text; Scribe retains the canonical geometry, hierarchy, language and extension
 properties. The same path serves whole-page enrichment. A request to enrich a
 single selected line still sends its crop. Mistral uses structured document
-annotations. Chandra and LightOn transcribe each line crop separately; LightOn
-uses image-only transcription with deterministic decoding. In automatic mode,
+annotations. GLM-OCR sends pages with more than 40 lines as reading-order
+chunks, each cropped to its lines' union with local IDs and boxes. Chandra and LightOn
+transcribe each line crop separately; LightOn uses image-only transcription
+with deterministic decoding. Kraken and Tesseract ignore existing segmentation
+and replace it with their own lines and words. In automatic mode,
 printed pages without a matching workspace rule use the **Printed text + Tesseract**
 context. Tesseract performs layout detection and OCR locally in one CPU pass
 with the installed language pack selected from the classifier’s ISO 639-3
@@ -101,7 +104,8 @@ empty in a page response; its existing canonical subtree is preserved. A missing
 duplicate or unknown line ID, missing text field, malformed JSON, or returned
 geometry rejects the page response before any result is applied. There is no
 automatic per-line fallback that would multiply provider calls after a bad
-page response.
+page response. The one exception is GLM-OCR: an invalid full-page response is
+retried once as chunks of at most 20 lines.
 
 Context instructions still control collection-specific inclusion conventions.
 The defaults do not globally exclude stamps, marginalia, library marks or

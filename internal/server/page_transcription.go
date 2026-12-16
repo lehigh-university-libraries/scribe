@@ -38,12 +38,12 @@ func pageLineBoxes(img store.ItemImage, items []any) ([]hocr.PageLineBox, error)
 }
 
 // pageLineAssignments validates the entire response before changing any line.
-// Missing/duplicate/unknown IDs and truncated JSON fail without partial writes.
-func pageLineAssignments(response string, items []any) (map[string]string, error) {
+// The decoder selects strict or GLM-specific line validation.
+func pageLineAssignments(response string, items []any, decode func(string, int) ([]hocr.PageLineText, error)) (map[string]string, error) {
+	lines, err := decode(response, len(items))
 	invalid := func() (map[string]string, error) {
 		return nil, permanentTranscriptionFailure("page transcription returned invalid line assignments")
 	}
-	lines, err := hocr.PageLineTexts(response, len(items))
 	if err != nil {
 		return nil, permanentTranscriptionFailure(err.Error())
 	}
@@ -74,6 +74,10 @@ func pageLineAssignments(response string, items []any) (map[string]string, error
 	return texts, nil
 }
 
+func isGLMPageContext(pctx store.Context) bool {
+	return strings.EqualFold(pctx.TranscriptionProvider, "ollama") && strings.EqualFold(pctx.TranscriptionModel, "glm-ocr:bf16")
+}
+
 func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, workspaceID uint64, userID *uint64) (map[string]string, error) {
 	boxes, err := pageLineBoxes(img, items)
 	if err != nil {
@@ -96,7 +100,7 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 		return texts, nil
 	}
 	const glmPageLineLimit = 40
-	glm := strings.EqualFold(pctx.TranscriptionProvider, "ollama") && strings.EqualFold(pctx.TranscriptionModel, "glm-ocr:bf16")
+	glm := isGLMPageContext(pctx)
 	if glm && len(items) > glmPageLineLimit {
 		return h.transcribeGLMCrops(ctx, img, pctx, items, boxes, glmPageLineLimit)
 	}
@@ -113,6 +117,7 @@ func (h *Handler) transcribePageLines(ctx context.Context, img store.ItemImage, 
 func (h *Handler) transcribeGLMCrops(ctx context.Context, img store.ItemImage, pctx store.Context, items []any, boxes []hocr.PageLineBox, limit int) (map[string]string, error) {
 	texts := make(map[string]string, len(items))
 	offset := 0
+	var invalidCrop error
 	for group := range slices.Chunk(boxes, limit) {
 		crop := [4]int{int(img.Width), int(img.Height), 0, 0}
 		for _, line := range group {
@@ -125,7 +130,12 @@ func (h *Handler) transcribeGLMCrops(ctx context.Context, img store.ItemImage, p
 			local[i].Box[0] -= crop[0]
 			local[i].Box[1] -= crop[1]
 		}
-		assignments, _, err := h.transcribeLineGroup(ctx, img, pctx, items[offset:offset+len(group)], local, crop)
+		assignments, invalid, err := h.transcribeLineGroup(ctx, img, pctx, items[offset:offset+len(group)], local, crop)
+		if invalid {
+			invalidCrop = err
+			offset += len(group)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -133,6 +143,9 @@ func (h *Handler) transcribeGLMCrops(ctx context.Context, img store.ItemImage, p
 			texts[id] = text
 		}
 		offset += len(group)
+	}
+	if len(texts) == 0 && invalidCrop != nil {
+		return nil, invalidCrop
 	}
 	return texts, nil
 }
@@ -161,7 +174,11 @@ func (h *Handler) transcribeLineGroup(ctx context.Context, img store.ItemImage, 
 		}
 		return nil, false, transcriptionJobFailureForSegment(err)
 	}
-	texts, err := pageLineAssignments(response, items)
+	decode := hocr.PageLineTexts
+	if isGLMPageContext(pctx) {
+		decode = hocr.GLMPageLineTexts
+	}
+	texts, err := pageLineAssignments(response, items, decode)
 	return texts, err != nil, err
 }
 

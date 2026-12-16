@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -949,6 +950,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		payload  string
 		position int
 	}
+
 	var lines []annotationEntry
 	for position, value := range pageItems {
 		anno, ok := value.(map[string]any)
@@ -972,6 +974,10 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	}
 	total := len(lines)
 	maxSegments := transcriptionJobSegmentLimit()
+	if nativeOCR {
+		// Local recognition already produced the text; no provider call per line.
+		maxSegments = maxLocalRecognitionLines
+	}
 	if total > maxSegments {
 		return permanentTranscriptionFailure(fmt.Sprintf(
 			"transcription job contains %d segments; configured maximum is %d",
@@ -1017,7 +1023,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 		}
 	}
 	completed, failed := 0, 0
-	var segmentFailures transcriptionSegmentFailureState
+
 	successfulLineIDs := make(map[string]struct{}, total)
 	for _, entry := range lines {
 		if restored[entry.id] {
@@ -1030,6 +1036,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			return fmt.Errorf("restore checkpoint progress: %w", err)
 		}
 	}
+	lines = slices.DeleteFunc(lines, func(entry annotationEntry) bool { return restored[entry.id] })
 	// Read the page once and assign text to the existing line IDs.
 	// Completed checkpoints are excluded from the request on recovery.
 	var pageTranscriptions map[string]string
@@ -1037,9 +1044,7 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 	if completed < total && !perLine {
 		pending := make([]any, 0, total-completed)
 		for _, entry := range lines {
-			if !restored[entry.id] {
-				pending = append(pending, pageItems[entry.position])
-			}
+			pending = append(pending, pageItems[entry.position])
 		}
 		release, acquireErr := h.processingLimiter.Acquire(ctx, workspaceID, processingLimitProvider(pctx))
 		if acquireErr != nil {
@@ -1051,126 +1056,160 @@ func (h *Handler) processTranscriptionJob(ctx context.Context, job *store.Transc
 			return err
 		}
 	}
-	var progressMu sync.Mutex
-	active := make(map[string]annotationEntry)
-	currentLine := func() (string, string) {
-		var current annotationEntry
-		for _, line := range active {
-			if current.id == "" || line.position < current.position {
-				current = line
-			}
-		}
-		return current.id, current.payload
-	}
-	group, workCtx := errgroup.WithContext(ctx)
-	concurrency := config.Get().Config.LLM.LineConcurrency()
-	if pctx.TranscriptionProvider == "lighton" || pctx.TranscriptionProvider == "chandra" {
-		concurrency = 1
-	}
-	group.SetLimit(concurrency)
-	for i, entry := range lines {
-		if restored[entry.id] {
-			continue
-		}
-		group.Go(func() error {
-			var err error
-			select {
-			case <-workCtx.Done():
-				return workCtx.Err()
-			default:
-			}
-			slog.Info("Applying page transcription", "job_id", job.ID, "index", i+1, "total", total, "annotation_id", entry.id)
 
-			progressMu.Lock()
-			active[entry.id] = entry
-			if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
-				completed, failed, entry.id, entry.payload, ""); err != nil {
-				progressMu.Unlock()
-				if errors.Is(err, store.ErrTranscriptionJobFence) {
-					return fmt.Errorf("job lease lost before segment: %w", err)
+	taskEvent := func(id, payload string, done bool) cloudEvent {
+		phase := "started"
+		data := map[string]any{
+			"jobId":             job.ID,
+			"itemImageId":       job.ItemImageID,
+			"attemptNumber":     fence.AttemptNumber,
+			"annotationId":      id,
+			"completedSegments": completed,
+			"failedSegments":    failed,
+			"totalSegments":     total,
+			"annotationJson":    payload,
+		}
+		if done {
+			phase = "completed"
+			data["persisted"] = false
+		}
+		return h.newCloudEvent("dev.scribe.transcription.task."+phase, subjectForAnnotation(job.ItemImageID, id), data)
+	}
+	if !perLine {
+		// The provider already returned the whole page. Apply it in reading order
+		// without scheduling a goroutine or opening several transactions per line.
+		const pageBatchLines = 100
+		for batch := range slices.Chunk(lines, pageBatchLines) {
+			results := make(map[string]string, len(batch))
+			events := make([]store.EventOutboxRecord, 0, 2*len(batch))
+			var last string
+			for _, entry := range batch {
+				if err := ctx.Err(); err != nil {
+					return err
 				}
-				return fmt.Errorf("update progress before segment: %w", err)
-			}
-			h.publishEvent("dev.scribe.transcription.task.started", subjectForAnnotation(job.ItemImageID, entry.id), map[string]any{
-				"jobId":             job.ID,
-				"itemImageId":       job.ItemImageID,
-				"attemptNumber":     fence.AttemptNumber,
-				"annotationId":      entry.id,
-				"completedSegments": completed,
-				"failedSegments":    failed,
-				"totalSegments":     total,
-				"annotationJson":    entry.payload,
-			})
-			progressMu.Unlock()
-
-			enriched := pageTranscriptions[entry.id]
-			if perLine {
-				// Hosted OCR reads one line crop per request, inside this loop,
-				// so each line is checkpointed and published as it finishes.
-				enriched, err = h.transcribeJobLineCrop(workCtx, img, pctx, pageItems[entry.position], workspaceID)
-			}
-			if err == nil && enriched == "" {
-				err = errEmptyAnnotationTranscription
-			}
-			if err == nil {
-				if err := h.transcriptionJobs.SaveCheckpoint(workCtx, fence, entry.id, enriched); err != nil {
-					return fmt.Errorf("checkpoint successful segment: %w", err)
+				started := taskEvent(entry.id, entry.payload, false)
+				if err := appendTaskEvent(&events, started); err != nil {
+					return err
 				}
-			}
-			progressMu.Lock()
-			defer progressMu.Unlock()
-			delete(active, entry.id)
-			currentID, currentPayload := currentLine()
-			if err != nil {
-				slog.Warn("Segment transcription failed", "job_id", job.ID, "annotation_id", entry.id, "failure", store.SafeTranscriptionFailureMessage(err))
-				if jobFailure := segmentFailures.record(err); jobFailure != nil {
-					return jobFailure
-				}
-				failed++
-				if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
-					completed, failed, currentID, currentPayload, ""); err != nil {
-					if errors.Is(err, store.ErrTranscriptionJobFence) {
-						return fmt.Errorf("job lease lost after segment failure: %w", err)
+				enriched := pageTranscriptions[entry.id]
+				if enriched == "" {
+					failed++
+				} else {
+					var anno map[string]any
+					if err := iiif.DecodeJSON([]byte(enriched), &anno); err != nil {
+						return fmt.Errorf("decode enriched annotation %q: %w", entry.id, err)
 					}
-					return fmt.Errorf("update progress after segment failure: %w", err)
+					pageItems[entry.position] = anno
+					successfulLineIDs[entry.id] = struct{}{}
+					completed++
+					results[entry.id] = enriched
+					last = enriched
+					if err := appendTaskEvent(&events, taskEvent(entry.id, enriched, true)); err != nil {
+						return err
+					}
 				}
+			}
+			if err := h.transcriptionJobs.SavePageProgress(ctx, fence, workspaceID, results, events, completed, failed, last); err != nil {
+				return fmt.Errorf("save page progress: %w", err)
+			}
+		}
+	} else {
+		var segmentFailures transcriptionSegmentFailureState
+		var progressMu sync.Mutex
+		active := make(map[string]annotationEntry)
+		currentLine := func() (string, string) {
+			var current annotationEntry
+			for _, line := range active {
+				if current.id == "" || line.position < current.position {
+					current = line
+				}
+			}
+			return current.id, current.payload
+		}
+		group, workCtx := errgroup.WithContext(ctx)
+		// A numbered route has only one inference slot. Don't reserve more
+		// processing quota for lines that would wait behind this page's call.
+		concurrency := config.Get().Config.LLM.LineConcurrency()
+		if provider.EndpointForModel(pctx.TranscriptionModel).IsHostedRoute() {
+			concurrency = 1
+		}
+		group.SetLimit(concurrency)
+		for i, entry := range lines {
+			group.Go(func() error {
+				select {
+				case <-workCtx.Done():
+					return workCtx.Err()
+				default:
+				}
+				slog.Info("Applying page transcription", "job_id", job.ID, "index", i+1, "total", total, "annotation_id", entry.id)
+
+				progressMu.Lock()
+				active[entry.id] = entry
+				if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
+					completed, failed, entry.id, entry.payload, ""); err != nil {
+					progressMu.Unlock()
+					if errors.Is(err, store.ErrTranscriptionJobFence) {
+						return fmt.Errorf("job lease lost before segment: %w", err)
+					}
+					return fmt.Errorf("update progress before segment: %w", err)
+				}
+				h.publishCloudEvent(taskEvent(entry.id, entry.payload, false), true)
+				progressMu.Unlock()
+
+				enriched, err := h.transcribeJobLineCrop(workCtx, img, pctx, pageItems[entry.position], workspaceID)
+				if err == nil && enriched == "" {
+					err = errEmptyAnnotationTranscription
+				}
+				if err == nil {
+					if err := h.transcriptionJobs.SaveCheckpoint(workCtx, fence, entry.id, enriched); err != nil {
+						return fmt.Errorf("checkpoint successful segment: %w", err)
+					}
+				}
+				progressMu.Lock()
+				defer progressMu.Unlock()
+				delete(active, entry.id)
+				currentID, currentPayload := currentLine()
+				if err != nil {
+					slog.Warn("Segment transcription failed", "job_id", job.ID, "annotation_id", entry.id, "failure", store.SafeTranscriptionFailureMessage(err))
+					if jobFailure := segmentFailures.record(err); jobFailure != nil {
+						return jobFailure
+					}
+					failed++
+					if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
+						completed, failed, currentID, currentPayload, ""); err != nil {
+						if errors.Is(err, store.ErrTranscriptionJobFence) {
+							return fmt.Errorf("job lease lost after segment failure: %w", err)
+						}
+						return fmt.Errorf("update progress after segment failure: %w", err)
+					}
+					return nil
+				}
+
+				var enrichedAnno map[string]any
+				if err := iiif.DecodeJSON([]byte(enriched), &enrichedAnno); err != nil {
+					return fmt.Errorf("decode enriched annotation %q: %w", entry.id, err)
+				}
+				pageItems[entry.position] = enrichedAnno
+				successfulLineIDs[entry.id] = struct{}{}
+
+				completed++
+				if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
+					completed, failed, currentID, currentPayload, enriched); err != nil {
+					if errors.Is(err, store.ErrTranscriptionJobFence) {
+						return fmt.Errorf("job lease lost after segment success: %w", err)
+					}
+					return fmt.Errorf("update progress after segment success: %w", err)
+				}
+				h.publishCloudEvent(taskEvent(entry.id, enriched, true), true)
 				return nil
-			}
-
-			var enrichedAnno map[string]any
-			if err := iiif.DecodeJSON([]byte(enriched), &enrichedAnno); err != nil {
-				return fmt.Errorf("decode enriched annotation %q: %w", entry.id, err)
-			}
-			pageItems[entry.position] = enrichedAnno
-			successfulLineIDs[entry.id] = struct{}{}
-
-			completed++
-			if err := h.transcriptionJobs.UpdateProgress(workCtx, fence,
-				completed, failed, currentID, currentPayload, enriched); err != nil {
-				if errors.Is(err, store.ErrTranscriptionJobFence) {
-					return fmt.Errorf("job lease lost after segment success: %w", err)
-				}
-				return fmt.Errorf("update progress after segment success: %w", err)
-			}
-			h.publishEvent("dev.scribe.transcription.task.completed", subjectForAnnotation(job.ItemImageID, entry.id), map[string]any{
-				"jobId":             job.ID,
-				"itemImageId":       job.ItemImageID,
-				"attemptNumber":     fence.AttemptNumber,
-				"annotationId":      entry.id,
-				"completedSegments": completed,
-				"failedSegments":    failed,
-				"totalSegments":     total,
-				"annotationJson":    enriched,
-				"persisted":         false,
 			})
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return err
-	}
-	if jobFailure := segmentFailures.finish(completed, failed); jobFailure != nil {
-		return jobFailure
+		}
+		if err := group.Wait(); err != nil {
+			return err
+		}
+		if jobFailure := segmentFailures.finish(completed, failed); jobFailure != nil {
+			return jobFailure
+		}
 	}
 	// Explicitly unreadable lines retain their complete canonical subtree.
 	// Reconcile word children only beneath lines that this attempt successfully

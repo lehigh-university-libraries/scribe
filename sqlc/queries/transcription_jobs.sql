@@ -383,7 +383,7 @@ SET
   failed_segments = sqlc.arg(failed_segments),
   current_annotation_id = sqlc.narg(current_annotation_id),
   current_annotation_json = sqlc.narg(current_annotation_json),
-  last_result_annotation_json = sqlc.narg(last_result_annotation_json),
+  last_result_annotation_json = COALESCE(sqlc.narg(last_result_annotation_json), last_result_annotation_json),
   updated_at = NOW()
 WHERE id = sqlc.arg(id)
   AND attempt_count = sqlc.arg(attempt_number)

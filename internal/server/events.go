@@ -664,3 +664,12 @@ func toUint64(value any) (uint64, bool) {
 		return 0, false
 	}
 }
+
+func appendTaskEvent(events *[]store.EventOutboxRecord, evt cloudEvent) error {
+	body, err := json.Marshal(evt)
+	if err != nil {
+		return err
+	}
+	*events = append(*events, store.EventOutboxRecord{EventID: evt.ID, EventType: evt.Type, Subject: evt.Subject, BodyJSON: string(body)})
+	return nil
+}

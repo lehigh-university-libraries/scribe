@@ -22,7 +22,6 @@ locals {
         audience              = service.audience
         urls                  = service.urls
         image                 = service.image
-        replicas              = model == local.default_ollama_model ? local.ollama_replica_urls : []
       }
     } : {}
     ocr_services = {
@@ -163,4 +162,3 @@ output "internal_artifact_registry_repository" {
   description = "Shared Artifact Registry repository resource ID from the standalone foundation state."
   value       = local.root_outputs.internal_artifact_registry_repository
 }
-

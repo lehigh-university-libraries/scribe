@@ -23,7 +23,10 @@ key, and retained cloud storage; application databases and uploads live on the V
 
 The workflow does not SSH to the VM or restart its containers. `make pull`
 authenticates Docker with the VM key and pulls the three application images
-hardcoded to `:main` in Compose. Old `SCRIBE_API_IMAGE`,
+hardcoded to `:main` in Compose. It then uses the pulled API image and VM key
+to refresh Terraform-managed values in `.env` from Secret Manager. It preserves
+other local settings and any existing `SCRIBE_DATA_GENERATION`. If the refresh
+fails, the existing `.env` is left intact and `make pull` fails. Old `SCRIBE_API_IMAGE`,
 `SCRIBE_FRONTEND_IMAGE`, and `TRIPLET_IMAGE` entries in `.env` are ignored and
 can be removed; no image settings need editing on routine updates. `make up` generates
 missing local secrets and starts/recreates services, waiting up to 180 seconds
@@ -88,8 +91,12 @@ and grants the existing `scribe` user access without replacing tables.
 
 Terraform grants the VM service account `roles/artifactregistry.reader` only
 on the shared `internal` repository, deployment-scoped Secret Manager access,
-and invocation of registered inference services. It does not need Cloud SQL,
-GCS data access, Pub/Sub, or Terraform permissions.
+and invocation of registered inference services. It also grants access to the
+dedicated `scribe-onprem-environment` secret containing the non-secret
+`onprem_environment` Terraform output. The VM does not read Terraform state,
+which contains credentials, and needs no Cloud SQL, GCS, Pub/Sub, or Terraform
+permissions. The release apply must create the secret and grant before the VM
+can run the new `make pull`.
 
 `login-onprem-registry.sh`, also called by `make pull`, authenticates Docker
 using `secrets/GOOGLE_APPLICATION_CREDENTIALS` and `_json_key`. Run Docker as the
@@ -159,9 +166,9 @@ transcription, and remove the temporary operator and VM copies of the new key.
 ## Cloud Run LightOnOCR
 
 The OCR image pipeline builds the pinned LightOnOCR 3 4B model for Cloud Run.
-After the image is published, apply Terraform in production. Set `LIGHTON_URL`
-and `LIGHTON_AUDIENCE` from the `onprem_environment` output, then recreate the
-API and worker. The VM identity receives the private service's invoker role.
+After the image is published and Terraform is applied in production, run
+`make pull up` on the VM to refresh `LIGHTON_URL` and `LIGHTON_AUDIENCE` and
+recreate the API and worker. The VM identity receives the private service's invoker role.
 Verify a transcription before retiring any existing on-premises deployment.
 
 LightOn transcribes each canonical line crop in image-only mode. Scribe keeps
@@ -177,10 +184,11 @@ Stopping the worker alone does not stop uploads processed by API requests.
 Individual transcription jobs can be canceled through the transcription API;
 stopping the services does not cancel or delete queued jobs.
 
-The on-prem database worker pool uses numbered Cloud Run OCR routes in
-`us-east4`. Worker 1 uses the services ending in `-1`, worker 2 uses `-2`,
-and worker 3 uses `-3`. After applying Terraform, refresh
-`SCRIBE_HOSTED_REPLICAS_JSON` from the `onprem_environment` output and
-recreate the API and worker containers with the updated image and environment.
-Each numbered service accepts one inference request at a time. GLM-OCR and
-LightOnOCR use L4 GPUs. The segmentor replicas use the current CPU image.
+The on-prem database worker pool sends GLM-OCR requests from workers 1 and 2
+to `https://ollama.cc.lehigh.edu` and worker 3 to the authenticated Cloud Run
+service in `us-east4`. The on-prem Ollama server must have `glm-ocr:bf16`
+installed and support two parallel requests. Segmentor and LightOnOCR routes
+remain numbered Cloud Run services, one per worker. After applying Terraform,
+run `make pull up` on the VM to refresh `SCRIBE_HOSTED_REPLICAS_JSON` and
+recreate the containers with the updated image and environment. The Terraform
+change removes the two extra Cloud Run GLM-OCR services.

@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lehigh-university-libraries/scribe/internal/config"
+	dbstore "github.com/lehigh-university-libraries/scribe/internal/db"
 	"github.com/lehigh-university-libraries/scribe/internal/iiif"
 	"github.com/lehigh-university-libraries/scribe/internal/models"
+	"github.com/lehigh-university-libraries/scribe/internal/providerregistry"
 	"github.com/lehigh-university-libraries/scribe/internal/store"
 	"github.com/lehigh-university-libraries/scribe/internal/worklimit"
 )
@@ -51,6 +54,12 @@ func checkpointJobWithProvider(t *testing.T, ocr *checkpointOCR, concurrency, li
 	}
 	if lineCount == 3 {
 		lines = append(lines, transcriptionAnnotation("line-3", "line", "original third", canvas, models.BBox{X1: 0, Y1: 60, X2: 100, Y2: 80}))
+	}
+	if lineCount > 3 {
+		lines = nil
+		for i := range lineCount {
+			lines = append(lines, transcriptionAnnotation(fmt.Sprintf("line-%d", i+1), "line", "original", canvas, models.BBox{X1: 0, Y1: i * 2, X2: 100, Y2: i*2 + 1}))
+		}
 	}
 	if lineCount == 0 {
 		lines = nil
@@ -607,7 +616,18 @@ func TestItemDeletionAndCheckpointWritesUseConsistentLockOrder(t *testing.T) {
 		go func() {
 			close(started)
 			for write := 0; write < 25; write++ {
-				if err := h.transcriptionJobs.SaveCheckpoint(ctx, fence, "line", strings.Repeat("x", write+1)); err != nil {
+				var writeErr error
+				if attempt%4 < 2 {
+					writeErr = h.transcriptionJobs.SaveCheckpoint(ctx, fence, "line", strings.Repeat("x", write+1))
+				} else {
+					var events []store.EventOutboxRecord
+					event := h.newCloudEvent("dev.scribe.transcription.task.completed", subjectForAnnotation(image.ID, "line"), nil)
+					writeErr = appendTaskEvent(&events, event)
+					if writeErr == nil {
+						writeErr = h.transcriptionJobs.SavePageProgress(ctx, fence, job.WorkspaceID, map[string]string{"line": "{}"}, events, write+1, 0, "{}")
+					}
+				}
+				if err := writeErr; err != nil {
 					if errors.Is(err, store.ErrTranscriptionJobFence) {
 						done <- nil
 					} else {
@@ -631,5 +651,252 @@ func TestItemDeletionAndCheckpointWritesUseConsistentLockOrder(t *testing.T) {
 			t.Fatalf("checkpoint while deleting: %v", err)
 		}
 		assertNoCheckpointRows(t, id)
+	}
+}
+
+func TestDensePageProgress(t *testing.T) {
+	for _, count := range []int{40, 120} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			var results []string
+			for i := range 40 {
+				results = append(results, fmt.Sprintf(`{"id":%d,"text":"line %d"}`, i+1, i+1))
+			}
+			ocr := &checkpointOCR{transcribe: func(context.Context, int) (string, error) {
+				return `{"lines":[` + strings.Join(results, ",") + `]}`, nil
+			}}
+			h, id := checkpointJob(t, ocr, 3, count)
+			start := time.Now()
+			if err := h.processQueuedTranscriptionJob(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			t.Log(time.Since(start))
+			job, err := h.transcriptionJobs.Get(t.Context(), id)
+			if err != nil || job.CompletedSegments != count || job.FailedSegments != 0 || ocr.calls.Load() != int32(count/40) {
+				t.Fatalf("job=%+v err=%v calls=%d", job, err, ocr.calls.Load())
+			}
+			events, err := h.transcriptionJobs.ListEventOutboxAfterForWorkspace(t.Context(), 0, job.WorkspaceID, 2*count+10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tasks []store.EventOutboxRecord
+			for _, event := range events {
+				if strings.HasPrefix(event.EventType, "dev.scribe.transcription.task.") {
+					tasks = append(tasks, event)
+				}
+			}
+			if len(tasks) != 2*count {
+				t.Fatalf("got %d task events", len(tasks))
+			}
+			for i := range count {
+				start, end := tasks[2*i], tasks[2*i+1]
+				if !strings.HasSuffix(start.EventType, ".started") || !strings.HasSuffix(end.EventType, ".completed") || start.Subject != end.Subject {
+					t.Fatalf("incorrect event pair for line %d", i+1)
+				}
+				var event cloudEvent
+				if err := json.Unmarshal([]byte(end.BodyJSON), &event); err != nil || event.Data["completedSegments"] != float64(i+1) {
+					t.Fatalf("invalid progress for line %d: %v", i+1, err)
+				}
+			}
+		})
+	}
+}
+
+func TestLocalJobOverlapsLineRequests(t *testing.T) {
+	openTestDB(t)
+	old := config.Get()
+	cfg := old.Config
+	cfg.LLM.Chandra.URL = "http://127.0.0.1:1"
+	cfg.LLM.Chandra.Audience = ""
+	cfg.LLM.LineTranscribeConcurrency = 2
+	config.Init(config.Runtime{Config: cfg})
+	t.Cleanup(func() { config.Init(old) })
+	entered := make(chan struct{}, 3)
+	release := make(chan struct{})
+	ocr := &checkpointOCR{transcribe: func(ctx context.Context, call int) (string, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return fmt.Sprintf("result %d", call), nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}}
+	h, id := checkpointJobWithProvider(t, ocr, 3, 3, "chandra", "chandra2-bf16")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.processQueuedTranscriptionJob(ctx, id) }()
+	for range 2 {
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("job ended before requests overlapped: %v", err)
+		case <-ctx.Done():
+			<-done
+			t.Fatal("requests did not overlap")
+		}
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if ocr.calls.Load() != 3 {
+		t.Fatalf("calls=%d", ocr.calls.Load())
+	}
+}
+
+func TestPageProgressLocksDeliveryWorkspace(t *testing.T) {
+	h, id := checkpointJob(t, &checkpointOCR{}, 1, 2)
+	ctx := t.Context()
+	job, err := h.transcriptionJobs.ClaimPendingByID(ctx, id)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v", err)
+	}
+	fence, err := job.Fence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []store.EventOutboxRecord
+	event := h.newCloudEvent("dev.scribe.transcription.task.completed", subjectForAnnotation(job.ItemImageID, "line"), nil)
+	if err := appendTaskEvent(&events, event); err != nil {
+		t.Fatal(err)
+	}
+
+	save := func(ctx context.Context, workspaceID uint64) error {
+		return h.transcriptionJobs.SavePageProgress(ctx, fence, workspaceID, map[string]string{"line": "{}"}, events, 1, 0, "{}")
+	}
+	pool := openTestDB(t)
+	otherWorkspace, _ := createServerTestWorkspace(t, pool)
+	if err := save(ctx, otherWorkspace); !errors.Is(err, store.ErrTranscriptionJobFence) {
+		t.Fatalf("wrong delivery workspace: %v", err)
+	}
+
+	// A subscription writer must block progress before it locks the job.
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := dbstore.New(tx).LockWorkspace(ctx, job.WorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	blocked, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	err = save(blocked, job.WorkspaceID)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("workspace lock wait: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	results, err := h.transcriptionJobs.LineCheckpoints(ctx, fence)
+	if err != nil || len(results) != 0 {
+		t.Fatalf("uncommitted checkpoints=%v err=%v", results, err)
+	}
+	// Upload quota checks and other progress writers take shared locks.
+	reader, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback() }()
+	if _, err := dbstore.New(reader).LockWorkspaceForUseManual(ctx, job.WorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	shared, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
+	if err := save(shared, job.WorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPageProgressKeepsLastResultAfterUnreadableBatch(t *testing.T) {
+	h, id := checkpointJob(t, &checkpointOCR{}, 1, 2)
+	ctx := t.Context()
+	job, err := h.transcriptionJobs.ClaimPendingByID(ctx, id)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v", err)
+	}
+	fence, err := job.Fence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const last = `{"id":"line-1"}`
+	if err := h.transcriptionJobs.SavePageProgress(ctx, fence, job.WorkspaceID, map[string]string{"line-1": last}, nil, 1, 0, last); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.transcriptionJobs.SavePageProgress(ctx, fence, job.WorkspaceID, nil, nil, 1, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := h.transcriptionJobs.Get(ctx, id)
+	if err != nil || updated.LastResultAnnotationJSON != last || updated.FailedSegments != 1 {
+		t.Fatalf("progress=%+v err=%v", updated, err)
+	}
+}
+
+func TestHostedLineJobLeavesProviderCapacityFree(t *testing.T) {
+	openTestDB(t)
+	old := config.Get()
+	cfg := old.Config
+	const base = "http://127.0.0.1:1"
+	const audience = "https://ocr-1.example"
+	cfg.LLM.Chandra.URL = base
+	cfg.LLM.Chandra.Audience = ""
+	cfg.HostedReplicas = map[string][]config.ModelEndpoint{base: {{URL: audience, Audience: audience}}}
+	cfg.LLM.LineTranscribeConcurrency = 5
+	config.Init(config.Runtime{Config: cfg})
+	t.Cleanup(func() { config.Init(old) })
+	ctx, cancel := context.WithTimeout(providerregistry.WithWorkerNumber(t.Context(), 1), 5*time.Second)
+	defer cancel()
+	const model = "chandra2-bf16"
+	entered := make(chan struct{}, 3)
+	finish := make(chan struct{})
+	ocr := &checkpointOCR{transcribe: func(ctx context.Context, call int) (string, error) {
+		provider, _ := providerregistry.New(cfg).ForWorker(ctx).Provider("chandra")
+		endpoint := provider.EndpointForModel(model)
+		if endpoint.Audience != audience {
+			return "", fmt.Errorf("unexpected endpoint %+v", endpoint)
+		}
+		entered <- struct{}{}
+		release, err := providerregistry.AcquireHostedRoute(ctx, endpoint)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		select {
+		case <-finish:
+			return fmt.Sprintf("line %d", call), nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}}
+	h, id := checkpointJobWithProvider(t, ocr, 3, 3, "chandra", model)
+	job, err := h.transcriptionJobs.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { defer close(done); done <- h.processQueuedTranscriptionJob(ctx, id) }()
+	defer func() { cancel(); <-done }()
+	awaitCheckpointCall(t, entered)
+	select {
+	case <-entered:
+		t.Fatal("another line reserved quota while the first held the hosted route")
+	case <-time.After(150 * time.Millisecond):
+	}
+	otherCtx, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	for range 2 {
+		release, err := h.processingLimiter.Acquire(otherCtx, job.WorkspaceID+1, processingLimitProvider(store.Context{TranscriptionProvider: "chandra", TranscriptionModel: model}))
+		if err != nil {
+			t.Fatalf("hosted job reserved spare quota: %v", err)
+		}
+		defer release()
+	}
+	close(finish)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if ocr.calls.Load() != 3 {
+		t.Fatalf("calls=%d", ocr.calls.Load())
 	}
 }
