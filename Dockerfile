@@ -45,7 +45,7 @@ ARG TESSERACT_VERSION=5.5.5-r0
 # renovate: datasource=repology depName=alpine_3_25/ca-certificates
 ARG CA_CERTIFICATES_VERSION=20261020-r0
 # renovate: datasource=repology depName=alpine_3_25/curl
-ARG CURL_VERSION=8.23.0-r0
+ARG CURL_VERSION=8.24.0-r0
 # renovate: datasource=repology depName=alpine_3_25/jq
 ARG JQ_VERSION=1.8.2-r0
 # renovate: datasource=repology depName=alpine_3_25/openssl
