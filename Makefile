@@ -48,6 +48,7 @@ backup: ## Take fresh logical dumps of both databases (nightly schedule runs sep
 pull: ## Authenticate and pull the published main application images
 	@bash ./login-onprem-registry.sh
 	@docker compose pull
+	@bash ./scripts/refresh-onprem-env.sh
 
 up: doctor ## Start services and wait for health; set REBUILD=true to rebuild images
 	@test -f .env || cp sample.env .env
@@ -150,6 +151,7 @@ ops-tests: install-shell-tools ## Exercise local runtime, identity, secret, and 
 	@bash ./ci/tool-version_test.sh
 	@bash ./ci/toolchain-check_test.sh
 	@bash ./ci/update-env_test.sh
+	@bash ./ci/refresh-onprem-env_test.sh
 	@bash ./ci/persistence-generation_test.sh
 	@bash ./ci/compose-network-ipam_test.sh
 	@bash ./ci/ocr-local-defaults_test.sh

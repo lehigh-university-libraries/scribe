@@ -3,6 +3,8 @@ package providerregistry
 import (
 	"context"
 	"sync"
+
+	"github.com/lehigh-university-libraries/scribe/internal/config"
 )
 
 type workerNumberKey struct{}
@@ -11,13 +13,13 @@ func WithWorkerNumber(ctx context.Context, number int) context.Context {
 	return context.WithValue(ctx, workerNumberKey{}, number)
 }
 
-func cloneHostedReplicas(routes map[string][]string) map[string][]string {
+func cloneHostedReplicas(routes map[string][]config.ModelEndpoint) map[string][]config.ModelEndpoint {
 	if len(routes) == 0 {
 		return nil
 	}
-	cloned := make(map[string][]string, len(routes))
+	cloned := make(map[string][]config.ModelEndpoint, len(routes))
 	for base, replicas := range routes {
-		cloned[base] = append([]string(nil), replicas...)
+		cloned[base] = append([]config.ModelEndpoint(nil), replicas...)
 	}
 	return cloned
 }
@@ -32,8 +34,8 @@ func (r Registry) ForWorker(ctx context.Context) Registry {
 	route := func(endpoint EndpointPolicy) EndpointPolicy {
 		replicas := r.hostedReplicas[endpoint.URL]
 		if number <= len(replicas) {
-			url := replicas[number-1]
-			return exactEndpoint(url, url)
+			replica := replicas[number-1]
+			return exactEndpoint(replica.URL, replica.Audience)
 		}
 		return endpoint
 	}

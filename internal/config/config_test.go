@@ -322,6 +322,25 @@ func TestPreviewAnonymousModeRejectsAnotherServiceAccountNamespace(t *testing.T)
 	}
 }
 
+func TestLoadWorkerReplicaEndpoints(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		routes string
+		valid  bool
+	}{
+		{"shared on-prem and cloud", `{"https://cloud.example":[{"url":"https://onprem.example"},{"url":"https://onprem.example"},{"url":"https://cloud.example","audience":"https://cloud.example"}]}`, true},
+		{"wrong audience", `{"https://cloud.example":[{"url":"https://onprem.example","audience":"https://cloud.example"},{"url":"https://onprem.example"},{"url":"https://cloud.example"}]}`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("SCRIBE_HOSTED_REPLICAS_JSON", test.routes)
+			_, err := Load()
+			if (err == nil) != test.valid {
+				t.Fatalf("Load() error = %v, valid = %t", err, test.valid)
+			}
+		})
+	}
+}
+
 func TestLoadAppliesBoundedProcessingDefaults(t *testing.T) {
 	t.Setenv("IIIF_MAX_MANIFEST_CANVASES", "")
 	t.Setenv("IIIF_MAX_MANIFEST_IMPORT_BYTES", "")

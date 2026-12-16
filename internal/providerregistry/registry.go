@@ -238,7 +238,7 @@ type Detector interface {
 // Registry is the immutable runtime catalog derived from trusted server
 // configuration.
 type Registry struct {
-	hostedReplicas        map[string][]string
+	hostedReplicas        map[string][]config.ModelEndpoint
 	providers             map[string]Provider
 	providerOrder         []string
 	defaultProvider       string

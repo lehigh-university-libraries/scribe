@@ -78,10 +78,10 @@ var proxyHostnameLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-
 
 // Config mirrors the YAML file shape.
 type Config struct {
-	HostedReplicas map[string][]string `yaml:"-"`
-	ListenAddr     string              `yaml:"listen_addr"`
-	PublicBaseURL  string              `yaml:"public_base_url"`
-	PDFExportURL   string              `yaml:"pdf_export_url"`
+	HostedReplicas map[string][]ModelEndpoint `yaml:"-"`
+	ListenAddr     string                     `yaml:"listen_addr"`
+	PublicBaseURL  string                     `yaml:"public_base_url"`
+	PDFExportURL   string                     `yaml:"pdf_export_url"`
 
 	Server               ServerConfig          `yaml:"server"`
 	Auth                 AuthConfig            `yaml:"auth"`
@@ -436,12 +436,10 @@ func Load() (Config, error) {
 			if len(replicas) != 3 || validateServiceEndpoint("hosted replica", base, base) != nil {
 				return Config{}, fmt.Errorf("invalid SCRIBE_HOSTED_REPLICAS_JSON route")
 			}
-			seen := map[string]bool{}
 			for _, replica := range replicas {
-				if replica == "" || seen[replica] || validateServiceEndpoint("hosted replica", replica, replica) != nil {
+				if replica.URL == "" || validateServiceEndpoint("hosted replica", replica.URL, replica.Audience) != nil {
 					return Config{}, fmt.Errorf("invalid SCRIBE_HOSTED_REPLICAS_JSON endpoint")
 				}
-				seen[replica] = true
 			}
 		}
 	}

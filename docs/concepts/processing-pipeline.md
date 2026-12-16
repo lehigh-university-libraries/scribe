@@ -1,8 +1,8 @@
 # Processing pipeline
 
 In the on-prem deployment, ingest and job coordination run in the VM's API
-and database-polling worker containers. Only inference requests cross to the
-registered authenticated Cloud Run OCR/GPU services. Local SQL, uploads, and
+and database-polling worker containers. Inference requests go to the registered
+on-prem Ollama server or authenticated Cloud Run OCR/GPU services. Local SQL, uploads, and
 Triplet remain the durable application state; changing deployment topology
 does not change revision fences, leases, or provider endpoint ownership. See
 [deployment](../operations/deployment.md) for the Compose and IAM setup.

@@ -101,9 +101,8 @@ output "onprem_credentials" {
   value       = var.onprem_enabled ? base64decode(google_service_account_key.onprem[0].private_key) : null
 }
 
-output "onprem_environment" {
-  description = "Non-secret Compose environment for the VM."
-  value = var.onprem_enabled ? merge({ for entry in local.runtime_env_vars : entry.name => entry.value if can(regex("^(STORAGE_|IIIF_MAX_|TRANSCRIPTION_MAX_)", entry.name)) }, {
+locals {
+  onprem_environment = var.onprem_enabled ? merge({ for entry in local.runtime_env_vars : entry.name => entry.value if can(regex("^(STORAGE_|IIIF_MAX_|TRANSCRIPTION_MAX_)", entry.name)) }, {
     SCRIBE_DATA_GENERATION            = "canonical-v2"
     OLLAMA_MODELS_JSON                = jsonencode(local.ollama_models)
     SCRIBE_FRONTEND_ALLOWED_IPS       = jsonencode(var.allowed_ips)
@@ -126,6 +125,34 @@ output "onprem_environment" {
     SEGMENTATION_MODEL_ENDPOINTS_JSON = jsonencode(local.kraken_segmentation_endpoint_map)
     KRAKEN_MODEL_ENDPOINTS_JSON       = jsonencode(local.kraken_segmentation_endpoint_map)
   }) : null
+}
+
+output "onprem_environment" {
+  description = "Non-secret Compose environment for the VM."
+  value       = local.onprem_environment
+}
+
+resource "google_secret_manager_secret" "onprem_environment" {
+  count     = var.onprem_enabled ? 1 : 0
+  project   = var.project_id
+  secret_id = "${local.name}-onprem-environment"
+  replication {
+    auto {}
+  }
+}
+
+resource "google_secret_manager_secret_version" "onprem_environment" {
+  count       = var.onprem_enabled ? 1 : 0
+  secret      = google_secret_manager_secret.onprem_environment[0].id
+  secret_data = jsonencode(local.onprem_environment)
+}
+
+resource "google_secret_manager_secret_iam_member" "onprem_environment" {
+  count     = var.onprem_enabled ? 1 : 0
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.onprem_environment[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.onprem[0].email}"
 }
 
 

@@ -37,6 +37,25 @@ run "cutover_vm" {
   command = plan
   variables { cloud_application_enabled = false }
   assert {
+    condition = (
+      google_secret_manager_secret.onprem_environment[0].secret_id == "scribe-onprem-environment" &&
+      google_secret_manager_secret_iam_member.onprem_environment[0].role == "roles/secretmanager.secretAccessor" &&
+      google_secret_manager_secret_iam_member.onprem_environment[0].member == "serviceAccount:vm-scribe@example-project.iam.gserviceaccount.com"
+    )
+    error_message = "The VM must be able to read only its published environment secret."
+  }
+  assert {
+    condition = (
+      local.hosted_replica_routes[local.default_ollama_url][0].url == "https://ollama.cc.lehigh.edu" &&
+      local.hosted_replica_routes[local.default_ollama_url][0].audience == "" &&
+      local.hosted_replica_routes[local.default_ollama_url][1].url == "https://ollama.cc.lehigh.edu" &&
+      local.hosted_replica_routes[local.default_ollama_url][1].audience == "" &&
+      local.hosted_replica_routes[local.default_ollama_url][2].url == local.default_ollama_url &&
+      local.hosted_replica_routes[local.default_ollama_url][2].audience == local.default_ollama_audience
+    )
+    error_message = "Two GLM-OCR workers must use on-prem Ollama and one must use authenticated Cloud Run."
+  }
+  assert {
     condition     = output.onprem_environment.LIGHTON_URL == local.lighton_url && output.onprem_environment.LIGHTON_AUDIENCE == local.lighton_url
     error_message = "The VM must use the authenticated LightOn Cloud Run endpoint."
   }
