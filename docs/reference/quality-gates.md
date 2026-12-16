@@ -31,8 +31,8 @@ analysis is optional during development: run
 `SCRIBE_GOVULNCHECK=true make security` to include the pinned `govulncheck`.
 It is not a `make ci` or hosted CI gate. A manually checked box is
 not a substitute for a passing required job. `ci/run-ci.sh` owns the canonical
-`contracts`, `test`, `browser`, `recovery`, `security`, `infrastructure`, and
-`segmentor` groups; hosted jobs call those same groups in parallel while
+`contracts`, `test` (`frontend`, `backend`, `integration`), `browser`,
+`recovery`, `security`, `infrastructure`, and `segmentor` groups; hosted jobs call those same groups in parallel while
 `make ci` runs them locally. The orchestrator creates a unique Compose project from the
 dedicated `ci/mysql-compose.yaml` fixture (never a developer's local override), lets Docker allocate a
 collision-free bridge, waits for MySQL health before integration tests, and

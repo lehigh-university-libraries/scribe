@@ -62,17 +62,25 @@ jobs:
         with:
           go-version-file: .go-version
           cache: true
+      # Tool versions are pinned in the Makefile; reuse the built binaries.
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .tools/bin
+          key: codegen-tools-${{ runner.os }}-${{ hashFiles('Makefile', '.go-version', 'ci/install-*.sh') }}
       - name: Install pinned generators
+        if: steps.tools.outputs.cache-hit != 'true'
         run: make install-codegen-tools
       - name: Run contracts and lint group
         run: ./ci/run-ci.sh contracts
 
-  test:
+  # The application test group runs as three parallel jobs; see ci/run-ci.sh.
+  frontend:
     runs-on: ubuntu-26.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     env:
-      SCRIBE_REQUIRE_TEST_DB: "true"
       SCRIBE_SKIP_PDF_EXPORT_SMOKE: ${{ inputs.skip_pdf_smoke && 'true' || 'false' }}
+      PDF_EXPORT_TEST_IMAGE: scribe-pdf-export:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -89,8 +97,48 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             mirador-scribe/package-lock.json
-      - name: Run application test group
-        run: ./ci/run-ci.sh test
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: env.SCRIBE_SKIP_PDF_EXPORT_SMOKE != 'true'
+      # Same Dockerfile and cache scope as the backend image built on main.
+      - name: Build backend image for the PDF smoke
+        if: env.SCRIBE_SKIP_PDF_EXPORT_SMOKE != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.PDF_EXPORT_TEST_IMAGE }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Run frontend group
+        run: ./ci/run-ci.sh frontend
+
+  backend:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.checkout_ref != '' && inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - name: Run backend group
+        run: ./ci/run-ci.sh backend
+
+  integration:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.checkout_ref != '' && inputs.checkout_ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: .go-version
+          cache: true
+      - name: Run integration group
+        run: ./ci/run-ci.sh integration
 
   browser:
     runs-on: ubuntu-26.04
@@ -133,7 +181,14 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             mirador-scribe/package-lock.json
+      # Tool versions are pinned in the Makefile; reuse the built binaries.
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .tools/bin
+          key: security-tools-${{ runner.os }}-${{ hashFiles('Makefile', '.go-version', 'ci/install-*.sh') }}
       - name: Install pinned security scanners
+        if: steps.tools.outputs.cache-hit != 'true'
         run: make install-security-tools
       - name: Run security group
         run: ./ci/run-ci.sh security

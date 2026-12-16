@@ -18,9 +18,10 @@ make ci                 # complete local CI contract
 ```
 
 `ci/run-ci.sh` defines the hosted/local group boundary once. Run a focused
-group directly (`./ci/run-ci.sh contracts`, `test`, `browser`, `recovery`,
-`security`, or `infrastructure`) when reproducing one required GitHub job;
-`make ci` runs the complete set.
+group directly (`./ci/run-ci.sh contracts`, `frontend`, `backend`,
+`integration`, `browser`, `recovery`, `security`, or `infrastructure`) when
+reproducing one required GitHub job; `test` runs `frontend`, `backend`, and
+`integration` in sequence, and `make ci` runs the complete set.
 
 CI evidence must exercise a boundary: invoke the command, parse its structured
 output, render the Compose model, inspect a Terraform plan, or run the typed

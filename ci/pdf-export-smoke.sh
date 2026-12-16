@@ -28,7 +28,8 @@ docker compose -f docker-compose.yaml config --format json | jq -e '
   (.services.api.networks | has("pdf-export"))
 ' >/dev/null
 if [ -n "${PDF_EXPORT_TEST_IMAGE:-}" ]; then
-  docker pull "$image"
+  # CI may prebuild the image with a shared layer cache; pull only if absent.
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 else
   docker build -t "$image" .
 fi

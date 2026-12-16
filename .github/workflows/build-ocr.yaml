@@ -4,31 +4,18 @@ name: Build OCR Images
 # Registry as :main and :<commit>. Terraform deploys the :main tag.
 on:
   workflow_call:
+    inputs:
+      matrix:
+        description: JSON from `go run ./cmd/ocr-matrix`.
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  matrix:
-    runs-on: ubuntu-26.04
-    outputs:
-      matrix: ${{ steps.gen.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: .go-version
-          cache: false
-      - id: gen
-        env:
-          GCLOUD_PROJECT: ${{ vars.GCLOUD_PROJECT }}
-        run: echo "matrix=$(go run ./cmd/ocr-matrix)" >> "$GITHUB_OUTPUT"
-
   build:
     name: Build ${{ matrix.key }}
-    needs: [matrix]
     runs-on: ubuntu-26.04
     environment: production
     timeout-minutes: 60
@@ -37,7 +24,7 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.matrix.outputs.matrix) }}
+      matrix: ${{ fromJson(inputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -66,6 +53,14 @@ jobs:
           push: true
           tags: ${{ matrix.gar_image }}:${{ github.sha }}
           build-args: ${{ matrix.build_args }}
+          # Registry cache: OCR layers (model weights) are too large for the
+          # GHA cache. Unchanged weights are reused instead of re-downloaded.
+          # Segmentor also seeds the GHA scope that PR CI builds from.
+          cache-from: |
+            type=registry,ref=${{ matrix.gar_image }}:buildcache
+          cache-to: |
+            type=registry,ref=${{ matrix.gar_image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+            ${{ matrix.key == 'segmentor' && 'type=gha,mode=max,scope=segmentor' || '' }}
           provenance: true
           sbom: true
       - name: Test the published segmentor image

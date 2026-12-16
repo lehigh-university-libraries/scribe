@@ -29,7 +29,6 @@ concurrency:
 jobs:
   lint-test:
     if: github.event_name == 'push'
-    needs: [images]
     uses: ./.github/workflows/lint-test.yaml
     with:
       skip_pdf_smoke: true
@@ -76,6 +75,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
           provenance: true
           sbom: true
       - name: Build SQL-backed Triplet
@@ -87,6 +88,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-triplet:${{ github.sha }}
+          cache-from: type=gha,scope=triplet
+          cache-to: type=gha,mode=max,scope=triplet
           provenance: true
           sbom: true
       - name: Build frontend
@@ -98,6 +101,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: us-docker.pkg.dev/${{ vars.GCLOUD_PROJECT }}/internal/scribe-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
           build-args: |
             SCRIBE_FRONTEND_BACKEND_ORIGIN=http://localhost:8080
           provenance: true
@@ -189,6 +194,7 @@ jobs:
       id-token: write
     outputs:
       changed: ${{ steps.detect.outputs.changed }}
+      matrix: ${{ steps.detect.outputs.matrix }}
     env:
       GCLOUD_PROJECT: ${{ vars.GCLOUD_PROJECT }}
       BEFORE: ${{ github.event.before }}
@@ -210,6 +216,8 @@ jobs:
           version: 576.0.0
       - id: detect
         run: |
+          matrix="$(go run ./cmd/ocr-matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           changed=true
           if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
             mapfile -t paths < <(./ci/ocr-source-paths.sh)
@@ -218,7 +226,7 @@ jobs:
             fi
           fi
           if [ "$changed" = false ]; then
-            for image in $(go run ./cmd/ocr-matrix | jq -r '.include[].image'); do
+            for image in $(jq -r '.include[].image' <<<"$matrix"); do
               if ! gcloud artifacts docker images describe "$image" >/dev/null 2>&1; then
                 echo "$image is missing"
                 changed=true
@@ -231,6 +239,8 @@ jobs:
     needs: [ocr-changes]
     if: needs.ocr-changes.outputs.changed == 'true'
     uses: ./.github/workflows/build-ocr.yaml
+    with:
+      matrix: ${{ needs.ocr-changes.outputs.matrix }}
     permissions:
       contents: read
       id-token: write

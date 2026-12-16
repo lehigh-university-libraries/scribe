@@ -43,15 +43,27 @@ run_contracts_group() {
   run_make generate-check
 }
 
-run_test_group() {
+# test = frontend + backend + integration. Hosted CI runs the three in
+# parallel jobs; locally `test` runs them in sequence.
+run_frontend_group() {
   run_make test-frontend
   if [ "${SCRIBE_SKIP_PDF_EXPORT_SMOKE:-false}" != true ]; then run_make pdf-export-smoke; fi
-  start_database
-  SCRIBE_REQUIRE_TEST_DB=true run_make test-backend
-  cleanup_database
+}
+
+# test-mysql starts its own isolated MySQL and runs the full Go suite against it.
+run_backend_group() {
   run_make test-mysql
+}
+
+run_integration_group() {
   run_make triplet-sql-test
   run_make ocr-build-tags
+}
+
+run_test_group() {
+  run_frontend_group
+  run_backend_group
+  run_integration_group
 }
 
 run_browser_group() {
@@ -89,7 +101,6 @@ run_all_groups() {
   SCRIBE_REQUIRE_BROWSER_BACKEND=true run_make test-browser
   SCRIBE_REQUIRE_TEST_DB=true run_make test-backend
   cleanup_database
-  run_make test-mysql
   run_make triplet-sql-test
   run_make ocr-build-tags
   run_recovery_group
@@ -102,14 +113,17 @@ case "$group" in
   all) run_all_groups ;;
   contracts) run_contracts_group ;;
   test) run_test_group ;;
+  frontend) run_frontend_group ;;
+  backend) run_backend_group ;;
+  integration) run_integration_group ;;
   browser) run_browser_group ;;
   recovery) run_recovery_group ;;
   security) run_security_group ;;
   infrastructure) run_infrastructure_group ;;
   segmentor) run_make segmentor-image-smoke ;;
-  --list) printf '%s\n' contracts test browser recovery security infrastructure segmentor ;;
+  --list) printf '%s\n' contracts test frontend backend integration browser recovery security infrastructure segmentor ;;
   *)
-    echo "Usage: $0 [all|contracts|test|browser|recovery|security|infrastructure|segmentor|--list]" >&2
+    echo "Usage: $0 [all|contracts|test|frontend|backend|integration|browser|recovery|security|infrastructure|segmentor|--list]" >&2
     exit 2
     ;;
 esac
