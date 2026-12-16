@@ -846,6 +846,45 @@ describe("renderEditor", () => {
     document.removeEventListener("scribe:transcription-segment", onSegment);
   });
 
+  it("shows the active line without replaying the retained previous result", async () => {
+    vi.useFakeTimers();
+    window.history.replaceState({}, "", "/editor?itemImageId=7&jobId=91");
+    mocks.getOCRRun.mockResolvedValue({
+      contextId: 33n, itemImageId: 7n, model: "test-model", imageUrl: "https://example.test/page.jpg",
+    });
+    const job = {
+      id: 91n, itemImageId: 7n, status: "running", attemptCount: 1,
+      completedSegments: 1, failedSegments: 0, totalSegments: 3,
+      lastResultAnnotationJson: JSON.stringify({ id: "line-1", type: "Annotation" }),
+      updatedAt: "2026-08-05T10:00:00Z",
+    };
+    mocks.getTranscriptionJob.mockResolvedValue(job);
+    const app = document.createElement("div");
+    document.body.appendChild(app);
+    await renderEditor(app);
+    const detail = { canvasId: "https://example.test/canvas/1", itemImageId: "7", windowId: "scribe-editor-window" };
+    const segments = vi.fn();
+    const results = vi.fn();
+    document.addEventListener("scribe:transcription-segment", segments);
+    document.addEventListener("scribe:transcription-result", results);
+    try {
+      document.dispatchEvent(new CustomEvent("scribe:transcription-overlay-state", { detail: { ...detail, ready: true } }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(results).toHaveBeenCalledTimes(1);
+      mocks.getTranscriptionJob.mockResolvedValue({
+        ...job, updatedAt: "2026-08-05T10:00:01Z", currentAnnotationId: "line-2",
+        currentAnnotationJson: JSON.stringify({ id: "line-2", type: "Annotation" }),
+      });
+      document.dispatchEvent(new CustomEvent("scribe:remote-rebase-ready", { detail }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(segments.mock.calls.at(-1)?.[0].detail).toMatchObject({ annotationId: "line-2", done: 2 });
+      expect(results).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("scribe:transcription-segment", segments);
+      document.removeEventListener("scribe:transcription-result", results);
+    }
+  });
+
   it("does not treat one late durable result as a visible prefix during completed catch-up", async () => {
     vi.useFakeTimers();
     window.history.replaceState(

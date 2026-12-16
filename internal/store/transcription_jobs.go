@@ -730,6 +730,12 @@ func (s *TranscriptionJobStore) UpdateProgress(ctx context.Context, fence Transc
 	completed, failed int,
 	currentAnnotationID, currentAnnotationJSON, lastResultAnnotationJSON string,
 ) error {
+	return updateTranscriptionProgress(ctx, s.q, fence, completed, failed, currentAnnotationID, currentAnnotationJSON, lastResultAnnotationJSON)
+}
+
+func updateTranscriptionProgress(ctx context.Context, q *db.Queries, fence TranscriptionAttemptFence,
+	completed, failed int, currentAnnotationID, currentAnnotationJSON, lastResultAnnotationJSON string,
+) error {
 	attemptNumber, err := transcriptionAttemptNumberToDB(fence)
 	if err != nil {
 		return err
@@ -742,7 +748,7 @@ func (s *TranscriptionJobStore) UpdateProgress(ctx context.Context, fence Transc
 	if err != nil {
 		return err
 	}
-	result, err := s.q.UpdateTranscriptionJobProgressManual(ctx, db.UpdateTranscriptionJobProgressManualParams{
+	result, err := q.UpdateTranscriptionJobProgressManual(ctx, db.UpdateTranscriptionJobProgressManualParams{
 		CompletedSegments:        completed32,
 		FailedSegments:           failed32,
 		CurrentAnnotationID:      nullableString(currentAnnotationID),

@@ -173,7 +173,7 @@ LIMIT 1
 FOR UPDATE SKIP LOCKED;
 
 -- name: LockActiveTranscriptionJobLeaseManual :one
-SELECT id
+SELECT workspace_id, item_image_id
 FROM transcription_jobs
 WHERE id = sqlc.arg(id)
   AND attempt_count = sqlc.arg(attempt_number)

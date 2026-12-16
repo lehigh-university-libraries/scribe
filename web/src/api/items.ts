@@ -71,7 +71,7 @@ export interface UploadBatchProgress {
   total: number;
   filename: string;
   sequence: number;
-  status: "hashing" | "uploading" | "completed" | "retrying" | "failed" | "canceled";
+  status: "rendering" | "hashing" | "uploading" | "completed" | "retrying" | "failed" | "canceled";
   attempt: number;
   error?: string;
 }
@@ -294,14 +294,29 @@ function assertCompletedFileResponse(
   return { item: response.item, batch: response.batch };
 }
 
-export async function uploadItemImages(files: File[], options: UploadBatchOptions = {}): Promise<UploadBatchResult> {
-  if (files.length === 0) throw new Error("no files provided");
-  if (files.length > maxUploadBatchFiles) throw new Error(`a batch may contain at most ${maxUploadBatchFiles} files`);
+export async function uploadItemImages(inputs: File[], options: UploadBatchOptions = {}): Promise<UploadBatchResult> {
+  if (inputs.length === 0) throw new Error("no files provided");
+  if (inputs.length > maxUploadBatchFiles) throw new Error(`a batch may contain at most ${maxUploadBatchFiles} files`);
   let totalBytes = 0;
-  for (const file of files) {
+  const files: File[] = [];
+  const addImage = (file: File) => {
     if (file.size <= 0 || file.size > maxUploadFileBytes) throw new Error(`${file.name || "file"} must be between 1 byte and 100 MiB`);
     totalBytes += file.size;
     if (totalBytes > maxUploadBatchBytes) throw new Error("a batch may contain at most 2 GiB of image data");
+    files.push(file);
+  };
+  for (const [index, file] of inputs.entries()) {
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
+      addImage(file);
+      continue;
+    }
+    if (!file.size || file.size > maxUploadFileBytes) throw new Error("PDF must be between 1 byte and 100 MiB");
+    throwIfAborted(options.signal);
+    const { renderPDFPages } = await import("./pdf-pages");
+    const remaining = maxUploadBatchFiles - files.length - (inputs.length - index - 1);
+    await renderPDFPages(file, remaining, options.signal, (page, total) => {
+      reportProgress(options, { status: "rendering", filename: file.name, completed: page - 1, total, sequence: page, attempt: 0 });
+    }, addImage);
   }
   const contextId = options.contextId ?? 0n;
   const prepared = await prepareBatchFiles(files, contextId, options);
@@ -314,7 +329,7 @@ export async function uploadItemImages(files: File[], options: UploadBatchOption
   try {
     startResponse = await client().startUploadBatch({
       batchId: batchID,
-      name: files[0].name || "Untitled Item",
+      name: inputs[0].name || "Untitled Item",
       contextId,
       files: prepared.files.map(({ file, contentSHA256 }) => ({
         filename: file.name,

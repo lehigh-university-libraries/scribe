@@ -62,10 +62,15 @@ func (r Registry) ForWorker(ctx context.Context) Registry {
 	return r
 }
 
+// IsHostedRoute reports whether calls share a single inference slot per audience.
+func (endpoint EndpointPolicy) IsHostedRoute() bool {
+	return endpoint.Audience != "" && endpoint.Mode == EndpointExactOrigin
+}
+
 // AcquireHostedRoute serializes calls to the same authenticated Cloud Run
 // origin in this process. Cloud Run also enforces the limit across processes.
 func AcquireHostedRoute(ctx context.Context, endpoint EndpointPolicy) (func(), error) {
-	if endpoint.Audience == "" || endpoint.Mode != EndpointExactOrigin {
+	if !endpoint.IsHostedRoute() {
 		return func() {}, nil
 	}
 	slotValue, _ := hostedRouteSlots.LoadOrStore(endpoint.Audience, make(chan struct{}, 1))

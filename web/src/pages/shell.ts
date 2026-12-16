@@ -20,7 +20,7 @@ import { avatar, buttons, canAdminWorkspace, canWriteWorkspace, card, contextOpt
 type ShellView = "library" | "contexts" | "settings";
 type ShellPanel = Exclude<ShellView, "library"> | null;
 type LibraryTab = "url" | "single" | "multi" | "manifest";
-const libraryTabLabels: Record<LibraryTab, string> = { url: "Image URL", single: "Upload image", multi: "Upload batch", manifest: "IIIF manifest" };
+const libraryTabLabels: Record<LibraryTab, string> = { url: "Image URL", single: "Upload image or PDF", multi: "Upload batch", manifest: "IIIF manifest" };
 const itemPageSize = 50;
 const loadMoreErrorPrefix = "More items could not be loaded:";
 interface ShellState {
@@ -684,8 +684,9 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
             </div>
             <div class="mt-4 flex flex-wrap items-center gap-3"><label for="library-context-select" class="text-sm">Context</label><select id="library-context-select" class="${input} max-w-xs"><option value="0">Default</option>${contextOptions(state.contexts)}</select></div>
             <form id="library-form-url" class="${state.activeLibraryTab === "url" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-image-url" aria-label="Image URL" type="url" required class="${input}" placeholder="https://example.org/image.jpg" /><button class="${primary} justify-self-start" type="submit"${processingImageURL ? " disabled" : ""}>${processingImageURL ? "Processing…" : "Process URL"}</button><p id="library-url-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
-            <form id="library-form-single" class="${state.activeLibraryTab === "single" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-single-file" aria-label="Upload one image" type="file" class="${input}" /><button class="${primary} justify-self-start" type="submit">Upload and process</button><p id="library-single-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
-            <form id="library-form-multi" class="${state.activeLibraryTab === "multi" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-multi-files" aria-label="Upload multiple images" type="file" multiple class="${input}" /><div class="flex gap-2"><button class="${primary}" type="submit">Upload or resume batch</button><button id="library-multi-cancel" class="${buttons}" type="button">Cancel</button></div><p id="library-multi-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+            ${state.activeLibraryTab === "single" || state.activeLibraryTab === "multi" ? html`<p class="mt-3 text-sm text-muted-foreground">Choose images or PDFs up to 100 MiB each. Scribe saves PDF pages as images and leaves the original PDF on your device.</p>` : ""}
+            <form id="library-form-single" class="${state.activeLibraryTab === "single" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-single-file" aria-label="Upload one image or PDF" type="file" class="${input}" /><button class="${primary} justify-self-start" type="submit">Upload and process</button><p id="library-single-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
+            <form id="library-form-multi" class="${state.activeLibraryTab === "multi" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-multi-files" aria-label="Upload images or PDFs" type="file" multiple class="${input}" /><div class="flex gap-2"><button class="${primary}" type="submit">Upload or resume batch</button><button id="library-multi-cancel" class="${buttons}" type="button">Cancel</button></div><p id="library-multi-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
             <form id="library-form-manifest" class="${state.activeLibraryTab === "manifest" ? "mt-4 grid gap-3" : "hidden"}"><input id="library-manifest-url" aria-label="IIIF manifest URL" type="url" required class="${input}" placeholder="https://example.org/manifest.json" /><label class="text-sm"><input type="radio" name="library-manifest-mode" value="import" checked /> Edit imported hOCR directly</label><label class="text-sm"><input type="radio" name="library-manifest-mode" value="reprocess" /> Reprocess imported pages</label><button class="${primary} justify-self-start" type="submit">Ingest manifest</button><p id="library-manifest-status" aria-live="polite" class="text-sm text-muted-foreground"></p></form>
           </section>
           <section id="transcription-queue" class="${card}" aria-label="Transcription"></section>
@@ -799,7 +800,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
           signal: controller.signal,
           onProgress: ({ completed, total, filename, status: progressStatus, attempt }) => {
             if (activeSingleUpload !== controller) return;
-            if (progressStatus === "hashing") uploadStatus.textContent = `Preparing ${completed + 1}/${total}: ${filename}`;
+            if (progressStatus === "rendering") uploadStatus.textContent = `Rendering PDF page ${completed + 1} of ${total}…`;
+            else if (progressStatus === "hashing") uploadStatus.textContent = `Preparing ${completed + 1}/${total}: ${filename}`;
             else if (progressStatus === "uploading") uploadStatus.textContent = `Uploading and processing ${completed + 1}/${total}…`;
             else if (progressStatus === "retrying") uploadStatus.textContent = `Upload interrupted; retrying ${filename} (attempt ${attempt + 1})…`;
             else if (progressStatus === "completed") uploadStatus.textContent = `Uploaded ${completed}/${total}. Starting automatic transcription…`;
@@ -853,7 +855,8 @@ export async function renderShell(app: HTMLElement, initialView: ShellView): Pro
           contextId: selectedContextId(),
           signal: controller.signal,
           onProgress: ({ completed, total, filename, status: progressStatus }) => {
-            if (progressStatus === "hashing") status.textContent = `Preparing ${completed + 1}/${total}: ${filename}`;
+            if (progressStatus === "rendering") status.textContent = `Rendering PDF page ${completed + 1} of ${total}…`;
+            else if (progressStatus === "hashing") status.textContent = `Preparing ${completed + 1}/${total}: ${filename}`;
             else if (progressStatus === "uploading") status.textContent = `Uploading and processing ${completed + 1}/${total}: ${filename}`;
             else status.textContent = `Uploaded ${completed}/${total}: ${filename}`;
           },

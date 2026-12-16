@@ -1084,7 +1084,7 @@ SET
   failed_segments = ?,
   current_annotation_id = ?,
   current_annotation_json = ?,
-  last_result_annotation_json = ?,
+  last_result_annotation_json = COALESCE(?, last_result_annotation_json),
   updated_at = NOW()
 WHERE id = ?
   AND attempt_count = ?

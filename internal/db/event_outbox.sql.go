@@ -238,6 +238,36 @@ func (q *Queries) InsertEventOutboxManual(ctx context.Context, arg InsertEventOu
 	return err
 }
 
+const insertTaskWebhookDeliveries = `-- name: InsertTaskWebhookDeliveries :exec
+INSERT IGNORE INTO webhook_deliveries (
+  event_id,
+  subscription_id,
+  status
+) SELECT
+  eo.event_id,
+  subscription.id,
+  'pending'
+FROM event_outbox eo
+JOIN webhook_subscriptions subscription
+  ON subscription.workspace_id = eo.workspace_id
+WHERE eo.event_id IN (/*SLICE:event_ids*/?)
+`
+
+func (q *Queries) InsertTaskWebhookDeliveries(ctx context.Context, eventIds []string) error {
+	query := insertTaskWebhookDeliveries
+	var queryParams []interface{}
+	if len(eventIds) > 0 {
+		for _, v := range eventIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:event_ids*/?", strings.Repeat(",?", len(eventIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:event_ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const insertWorkspaceWebhookDeliveriesManual = `-- name: InsertWorkspaceWebhookDeliveriesManual :exec
 INSERT IGNORE INTO webhook_deliveries (
   event_id,

@@ -7,6 +7,18 @@ Triplet remain the durable application state; changing deployment topology
 does not change revision fences, leases, or provider endpoint ownership. See
 [deployment](../operations/deployment.md) for the Compose and IAM setup.
 
+The web uploader accepts PDFs alongside images. It uses PDF.js in the browser
+to render one page at a time as a JPEG at up to 216 dpi, capped at 8192 pixels
+per side and about 16 megapixels. Scribe stores the page images. The original
+PDF and any embedded text layer stay on the device. Each page follows the same
+OCR context and job lifecycle as an uploaded image. PDFs must be unencrypted
+and fit the 100 MiB input limit. After expansion, a batch can contain up to
+1000 images totaling 2 GiB. The browser keeps all encoded page images in
+memory until the batch is ready for hashing and upload. Large PDFs can use
+the full 2 GiB plus rendering overhead. Split large documents into smaller
+batches on devices with limited memory. Reselecting the same files resumes
+an interrupted batch when the browser produces identical image bytes.
+
 An ingest request creates an item and one or more item images. Each image moves
 through explicit, observable stages:
 
@@ -43,17 +55,24 @@ its checkpoints are removed; no partial canonical page is committed in that
 case. Resuming reduces repeated work but does not guarantee completion within
 the bounded attempt budget.
 
-Queued line transcription uses `llm.line_transcribe_concurrency` (default five),
-with each call also acquiring the existing global, workspace, and provider
-processing quotas inside its running goroutine. These in-memory quotas are
-per process/Cloud Run instance, not service-wide; multiple instances can each
-use their own allowance. For queued transcription, quotas count individual
-line calls; the previous queued path counted whole jobs. Operators should size
-both the per-instance limits and instance count for their provider quota. The
-singular current-line indicator identifies one active line and stays populated until
-all active calls finish. Cancellation stops scheduling useful work and joins
-every started call before returning; no cloud work continues outside the
-request.
+For every input source, the worker saves whole-page transcription assignments
+in batches of up to 100 lines per transaction. Each successful line keeps its
+own checkpoint. Progress and task events become visible together when the
+transaction commits. A retry can repeat work from an uncommitted batch.
+The worker takes a shared workspace lock before locking the job. Other
+progress saves and upload quota checks can share that lock. Subscription
+changes require exclusive access and wait for the batch to commit.
+
+For queued Chandra and LightOnOCR jobs, the worker selects the configured
+route for its worker number and model. Hosted routes accept one inference
+request at a time per audience. Each job schedules one line at a time on
+these routes so queued lines do not reserve extra processing slots. Local
+endpoints without an audience use `llm.line_transcribe_concurrency` (default
+five). Each call also counts toward global, workspace, and provider quotas.
+These quotas apply per process. Size both the limits and the number of
+instances for the provider's capacity. The current-line indicator shows one
+active line until all calls finish. Cancellation stops scheduling new work
+and waits for active calls to finish before the request returns.
 
 Line transcription attempts every segment before deciding the page outcome;
 no single line failure, including a permanent provider error, stops the job. If
