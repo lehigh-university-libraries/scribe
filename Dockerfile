@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS go-base
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS go-base
 FROM islandora/scyllaridae:7@sha256:bce112baa98a29d0a0130bd7d024d292565c41423bd41bae71c3e5bb78493f8d AS scyllaridae
-FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2@sha256:e2f76afa419dafa07229fdfe7dfaf5814f68c6e4b82658669ef187d90c9c55d0 AS cloudsql
+FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.3@sha256:6724206fa45cbbec64ac729745d1e30c6ab4fd881c273afa869aece35f11b239 AS cloudsql
 
 # Repeated containerized tests reuse this prepared toolchain instead of
 # resolving Alpine packages for every test invocation. This stage is not a
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-onprem-env ./cmd/onprem-env \
     && CGO_ENABLED=0 GOOS=linux go build -o /out/scribe-pdf-export ./cmd/pdf-export
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 WORKDIR /app
 # renovate: datasource=repology depName=alpine_3_25/tesseract-ocr
 ARG TESSERACT_VERSION=5.5.5-r0

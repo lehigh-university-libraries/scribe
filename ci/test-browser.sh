@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Keep this image version identical to web's @playwright/test dependency.
 # renovate: datasource=docker depName=mcr.microsoft.com/playwright
-PLAYWRIGHT_TEST_IMAGE="${PLAYWRIGHT_TEST_IMAGE:-mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579}"
+PLAYWRIGHT_TEST_IMAGE="${PLAYWRIGHT_TEST_IMAGE:-mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe}"
 GO_TEST_IMAGE="${GO_TEST_IMAGE:-golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1}"
 
 if ! command -v docker >/dev/null 2>&1; then

@@ -66,7 +66,7 @@ x-scribe-app-env: &scribe-app-env
 
 services:
   scribe-backup: &database-backup
-    image: ghcr.io/lehigh-university-libraries/mysql-backup:main@sha256:a56fd24b86978b3949d7972f28e5c5902647f04b82a66ff539f05f02a1700ec7
+    image: ghcr.io/lehigh-university-libraries/mysql-backup:main@sha256:ebe265adbd897c6c86d2cde8fc56180f86a6f2cb01f42c2cf9c92cac5ea92aba
     environment:
       DB_HOST: mysql
       DB_USER: scribe
@@ -101,7 +101,7 @@ services:
       - ./conf/mysql/backup-client.cnf:/root/.my.cnf:ro
 
   mysql:
-    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     environment:
       MYSQL_DATABASE: scribe
       MYSQL_USER: scribe
