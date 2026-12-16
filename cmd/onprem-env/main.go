@@ -27,6 +27,16 @@ func main() {
 	}
 }
 
+// refresh-onprem-env.sh mounts the VM key read-only at this exact path.
+// DefaultClient must use the same key as the project identity check.
+func readVMCredentials() ([]byte, error) {
+	const mount = "/run/vm-key"
+	if os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != mount {
+		return nil, errors.New("expected the VM credential mount")
+	}
+	return os.ReadFile(mount)
+}
+
 func run() error {
 	input, err := io.ReadAll(io.LimitReader(os.Stdin, (1<<20)+1))
 	if err != nil {
@@ -48,7 +58,7 @@ func run() error {
 	if workspace != "prod" && workspace != "dev" {
 		return errors.New(".env must select SCRIBE_DEPLOYMENT_WORKSPACE=prod or dev")
 	}
-	credentials, err := os.ReadFile(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	credentials, err := readVMCredentials()
 	if err != nil {
 		return errors.New("cannot read VM credentials")
 	}

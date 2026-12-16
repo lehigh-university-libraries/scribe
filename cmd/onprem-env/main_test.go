@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,5 +24,18 @@ func TestMergeEnvironment(t *testing.T) {
 	}
 	if _, err := mergeEnvironment(input, map[string]string{"BAD": "line\nbreak"}); err == nil {
 		t.Fatal("accepted multiline value")
+	}
+}
+
+func TestReadVMCredentialsRejectsOtherPaths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "other-key")
+	if err := os.WriteFile(path, []byte("untrusted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"", path, "/run/../run/vm-key", "../vm-key"} {
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", value)
+		if data, err := readVMCredentials(); err == nil || data != nil || os.IsNotExist(err) {
+			t.Fatalf("expected credential path rejection for %q, got %v", value, err)
+		}
 	}
 }
