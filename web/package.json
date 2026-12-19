@@ -21,7 +21,7 @@
     "@mui/icons-material": "9.6.0",
     "@mui/material": "9.6.0",
     "@mui/system": "9.6.0",
-    "i18next": "27.2.12",
+    "i18next": "27.2.13",
     "lodash": "4.18.1",
     "mirador": "4.3.0",
     "openseadragon": "6.1.1",
@@ -49,7 +49,7 @@
     "postcss": "8.5.35",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }

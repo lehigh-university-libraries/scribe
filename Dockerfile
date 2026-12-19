@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS go-base
-FROM islandora/scyllaridae:7@sha256:bce112baa98a29d0a0130bd7d024d292565c41423bd41bae71c3e5bb78493f8d AS scyllaridae
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-base
+FROM islandora/scyllaridae:7@sha256:d49c0ad9b43f52243e1aec72aa409afdd841eb7af7f95e8a7ad35691efa4205d AS scyllaridae
 FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.3@sha256:6724206fa45cbbec64ac729745d1e30c6ab4fd881c273afa869aece35f11b239 AS cloudsql
 
 # Repeated containerized tests reuse this prepared toolchain instead of
