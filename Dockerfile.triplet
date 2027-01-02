@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 WORKDIR /src
 COPY cmd/cloudsql/main.go ./main.go
 RUN CGO_ENABLED=0 go build -o /scribe-cloudsql ./main.go
-FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.3@sha256:6724206fa45cbbec64ac729745d1e30c6ab4fd881c273afa869aece35f11b239 AS cloudsql
+FROM gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.4@sha256:701a325469008ded1e24d4bc725176334611ca241e338bd2634d25e89c4488bc AS cloudsql
 FROM ghcr.io/libops/triplet:v1.3.3@sha256:3a3bec0c021925f7b268b9c9b70022cd5d76e7acf85bddd67cd0bee11da6c702
 COPY --from=builder /scribe-cloudsql /app/scribe-cloudsql
 COPY --from=cloudsql /cloud-sql-proxy /cloud-sql-proxy
